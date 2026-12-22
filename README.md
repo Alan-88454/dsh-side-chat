@@ -1,5 +1,7 @@
 # dsh-side-chat — 侧边聊天 (Side chat)
 
+> **Note:** This repository is a fork of [heartmove/dsh-side-chat](https://github.com/heartmove/dsh-side-chat) by the original author **heartmove**, maintained to support newer DSH releases (`0.3.0-rc.1+`).
+
 Targets DSH **0.3.0-rc.1 and newer** (verified against **0.3.0-rc.4**). See [compatibility changes](CHANGELOG.md).
 
 An **enhanced version of a Codex-style side chat** for
