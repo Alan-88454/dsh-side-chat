@@ -41,7 +41,7 @@
    拆分为独立客户端子服务，迫使本插件调整依赖与客户端注入。`0.2.x` 及更早版本不再承诺
    支持。
 4. `devDependencies` 与 `pnpm-lock.yaml` 固定在**当前最新**的 DSH 版本线（写作时
-   `0.3.0-rc.4`，`cordis` 对齐运行时 `~4.2.1`、`schemastery` `~3.20.1`），typecheck、
+   `0.3.0-rc.5`，`cordis` 对齐运行时 `~4.2.1`、`schemastery` `~3.20.1`），typecheck、
    测试、构建都对着它跑；floor 只体现在 peer 声明与跨版本验证里。
 5. 升 DSH 版本线时，把新版本逐个加进 `pnpm-workspace.yaml` 的
    `minimumReleaseAgeExclude`。pnpm 11 默认 `minimumReleaseAge=1440`（1 天），刚发布的

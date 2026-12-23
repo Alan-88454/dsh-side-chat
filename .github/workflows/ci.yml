@@ -31,7 +31,7 @@ jobs:
           node-version: ${{ matrix.node-version }}
           cache: pnpm
 
-      # The lockfile and exact dev dependencies target DSH 0.3.0-rc.4; the
+      # The lockfile and exact dev dependencies target DSH 0.3.0-rc.5; the
       # declared support window is the open range >=0.3.0-rc.1 (the floor line is
       # re-verified against 0.3.0-rc.1 for every version-line move).
       - name: Install dependencies

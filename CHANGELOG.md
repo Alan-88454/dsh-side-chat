@@ -1,3 +1,15 @@
+# 0.6.1
+
+跟进适配 DSH **0.3.0-rc.5**（无破坏性插件 API 变更，平滑升级开发依赖与锁文件）。
+
+- **开发依赖与锁文件升至 `0.3.0-rc.5`**：23 个 `@deepseek-ai/dsh-*` 开发依赖与
+  `pnpm-lock.yaml` 对齐 `0.3.0-rc.5`（`cordis` 保持 `~4.2.1`、`schemastery` 保持
+  `~3.20.1`、`node` 保持 `^24.22.3 || >=26.13.1`）。
+- **兼容性下限不变**：`peerDependencies` 与 `dsh.plugin.json` 的 `engines.dsh`
+  维持单一开区间 `>=0.3.0-rc.1`。
+- **供应链白名单更新**：`pnpm-workspace.yaml` 的 `minimumReleaseAgeExclude`
+  追加 `0.3.0-rc.5` 条目（保留旧版本条目，通过 `pnpm check:age` 校验）。
+
 # 0.6.0
 
 全面适配 DSH **0.3.0-rc.4**（React 19、Cordis 4.2、Node 24 与新版客户端模块加载机制）。

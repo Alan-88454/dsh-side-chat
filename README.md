@@ -2,7 +2,7 @@
 
 > **Note:** This repository is a fork of [heartmove/dsh-side-chat](https://github.com/heartmove/dsh-side-chat) by the original author **heartmove**, maintained to support newer DSH releases (`0.3.0-rc.1+`).
 
-Targets DSH **0.3.0-rc.1 and newer** (verified against **0.3.0-rc.4**). See [compatibility changes](CHANGELOG.md).
+Targets DSH **0.3.0-rc.1 and newer** (verified against **0.3.0-rc.5**). See [compatibility changes](CHANGELOG.md).
 
 An **enhanced version of a Codex-style side chat** for
 [DSH](https://www.deepseek.com): a dedicated, agentic chat in a right-side
