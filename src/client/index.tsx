@@ -29,7 +29,7 @@ import {
   type ImageLoader,
 } from './attachments/index.ts'
 import { SidechatErrorBoundary } from './ErrorBoundary.tsx'
-import type { Context, SidePendingInteraction, SideQuestionItem, SideQuestionOption, SideSidebarRight, SideSidebarRightTabs } from '../context-types.ts'
+import type { Context, SidePendingInteraction, SideQuestionItem, SideQuestionOption, SideShortcutsService, SideSidebarRight, SideSidebarRightTabs } from '../context-types.ts'
 import {
   api,
   type PromptContentPart,
@@ -79,6 +79,8 @@ interface PanelState {
   planPending: boolean
   goalObjective: string | null
   error: string | null
+  /** Monotonic counter incremented when a command requests focusing the composer. */
+  focusComposerTick: number
 }
 
 /** The whole browser-side snapshot. */
@@ -141,6 +143,7 @@ function emptyPanel(): PanelState {
     planPending: false,
     goalObjective: null,
     error: null,
+    focusComposerTick: 0,
   }
 }
 
@@ -329,10 +332,14 @@ function base64ObjectUrl(mediaType: string, data: string): string {
   return URL.createObjectURL(new Blob([bytes], { type: mediaType }))
 }
 
-/** Pull the side-chat list for one parent conversation. */
-async function refreshList(store: SidechatStore, parentSessionId: string): Promise<void> {
+/** Pull the side-chat list for one parent conversation; returns latestSlashChildId if any. */
+async function refreshList(store: SidechatStore, parentSessionId: string): Promise<string | undefined> {
   const result = await api.list({ parentSessionId })
-  if (result.ok) store.patch({ items: result.value.items })
+  if (result.ok) {
+    store.patch({ items: result.value.items })
+    return result.value.latestSlashChildId
+  }
+  return undefined
 }
 
 /** Optimistically flip one side-chat's running flag before the list round-trip. */
@@ -993,12 +1000,23 @@ function SidechatPanel(props: {
   const [bringingKey, setBringingKey] = useState<string | null>(null)
   /** Whether the question-dialog list is collapsed (headers only). */
   const [questionCollapsed, setQuestionCollapsed] = useState(false)
+  const textareaRef = useRef<HTMLTextAreaElement | null>(null)
 
   // Auto-expand the panel whenever a side chat is started or activated, so
   // starting from a collapsed panel still reveals the conversation.
   useEffect(() => {
     if (panel.open && panel.activeChildId !== null) setCollapsed(false)
   }, [panel.open, panel.activeChildId])
+
+  // Expand and focus the composer when a bare /btw or /side command opens the panel.
+  useEffect(() => {
+    if (panel.focusComposerTick === 0) return
+    setCollapsed(false)
+    const id = window.requestAnimationFrame(() => {
+      textareaRef.current?.focus()
+    })
+    return () => { window.cancelAnimationFrame(id) }
+  }, [panel.focusComposerTick])
 
   // Open (and expand) the panel to show the pending question dialog.
   const openQuestionPanel = useCallback(() => {
@@ -1517,10 +1535,11 @@ function SidechatPanel(props: {
                     <button
                       type="button"
                       className={`${css.panelListItem} ${item.childId === panel.activeChildId ? css.panelListItemActive : ''}`}
+                      title={item.title ?? item.childId}
                       onClick={() => { props.store.setActive(item.childId); void refreshHistory(props.store, item.childId) }}
                     >
                       <span className={css.panelListItemDot} data-running={item.running ? '1' : undefined} />
-                      <span className={css.panelListItemLabel}>{item.childId}</span>
+                      <span className={css.panelListItemLabel}>{item.title ?? item.childId}</span>
                     </button>
                     <button
                       type="button"
@@ -1620,6 +1639,7 @@ function SidechatPanel(props: {
           </div>
         )}
         <textarea
+          ref={textareaRef}
           className={css.panelTextarea}
           placeholder={props.t('panel.input.placeholder')}
           value={panel.draft}
@@ -1920,6 +1940,100 @@ function SettingsSection(props: { store: SidechatStore; t: (key: SidechatLocaleK
           </span>
         </label>
       </div>
+      <label className={css.settingsRow}>
+        <span className={css.settingsRowText}>
+          <span className={css.settingsRowTitle}>{t('settings.enableSideCommandTitle')}</span>
+          <span className={css.settingsRowDesc}>{t('settings.enableSideCommandDesc')}</span>
+        </span>
+        <input
+          type="checkbox"
+          className={css.settingsToggle}
+          checked={prefs.enableSideCommand}
+          aria-label={t('settings.enableSideCommandTitle')}
+          onChange={(e) => { toggle({ enableSideCommand: e.currentTarget.checked }) }}
+        />
+      </label>
+      <div className={css.settingsRow}>
+        <span className={css.settingsRowText}>
+          <span className={css.settingsRowTitle}>{t('settings.slashTargetTitle')}</span>
+          <span className={css.settingsRowDesc}>{t('settings.slashTargetDesc')}</span>
+        </span>
+      </div>
+      <div className={css.settingsBringMode}>
+        <label className={`${css.settingsBringOption} ${prefs.slashTarget === 'new' ? css.settingsBringOptionActive : ''}`}>
+          <input
+            type="radio"
+            name="dsh-side-chat-slash-target"
+            className={css.settingsToggle}
+            checked={prefs.slashTarget === 'new'}
+            onChange={() => { toggle({ slashTarget: 'new' }) }}
+          />
+          <span className={css.settingsRowText}>
+            <span className={css.settingsRowTitle}>{t('settings.slashTargetNewTitle')}</span>
+            <span className={css.settingsRowDesc}>{t('settings.slashTargetNewDesc')}</span>
+          </span>
+        </label>
+        <label className={`${css.settingsBringOption} ${prefs.slashTarget === 'active' ? css.settingsBringOptionActive : ''}`}>
+          <input
+            type="radio"
+            name="dsh-side-chat-slash-target"
+            className={css.settingsToggle}
+            checked={prefs.slashTarget === 'active'}
+            onChange={() => { toggle({ slashTarget: 'active' }) }}
+          />
+          <span className={css.settingsRowText}>
+            <span className={css.settingsRowTitle}>{t('settings.slashTargetActiveTitle')}</span>
+            <span className={css.settingsRowDesc}>{t('settings.slashTargetActiveDesc')}</span>
+          </span>
+        </label>
+      </div>
+      <label className={css.settingsRow}>
+        <span className={css.settingsRowText}>
+          <span className={css.settingsRowTitle}>{t('settings.inheritParentContextTitle')}</span>
+          <span className={css.settingsRowDesc}>{t('settings.inheritParentContextDesc')}</span>
+        </span>
+        <input
+          type="checkbox"
+          className={css.settingsToggle}
+          checked={prefs.inheritParentContext}
+          aria-label={t('settings.inheritParentContextTitle')}
+          onChange={(e) => { toggle({ inheritParentContext: e.currentTarget.checked }) }}
+        />
+      </label>
+      <div className={css.settingsRow}>
+        <span className={css.settingsRowText}>
+          <span className={css.settingsRowTitle}>{t('settings.defaultPermissionModeTitle')}</span>
+          <span className={css.settingsRowDesc}>{t('settings.defaultPermissionModeDesc')}</span>
+        </span>
+      </div>
+      <div className={css.settingsBringMode}>
+        <label className={`${css.settingsBringOption} ${prefs.defaultPermissionMode === 'read-only' ? css.settingsBringOptionActive : ''}`}>
+          <input
+            type="radio"
+            name="dsh-side-chat-default-permission"
+            className={css.settingsToggle}
+            checked={prefs.defaultPermissionMode === 'read-only'}
+            onChange={() => { toggle({ defaultPermissionMode: 'read-only' }) }}
+          />
+          <span className={css.settingsRowText}>
+            <span className={css.settingsRowTitle}>{t('settings.defaultPermissionReadOnlyTitle')}</span>
+            <span className={css.settingsRowDesc}>{t('settings.defaultPermissionReadOnlyDesc')}</span>
+          </span>
+        </label>
+        <label className={`${css.settingsBringOption} ${prefs.defaultPermissionMode === 'inherit' ? css.settingsBringOptionActive : ''}`}>
+          <input
+            type="radio"
+            name="dsh-side-chat-default-permission"
+            className={css.settingsToggle}
+            checked={prefs.defaultPermissionMode === 'inherit'}
+            onChange={() => { toggle({ defaultPermissionMode: 'inherit' }) }}
+          />
+          <span className={css.settingsRowText}>
+            <span className={css.settingsRowTitle}>{t('settings.defaultPermissionInheritTitle')}</span>
+            <span className={css.settingsRowDesc}>{t('settings.defaultPermissionInheritDesc')}</span>
+          </span>
+        </label>
+      </div>
       <div className={css.settingsRow}>
         <span className={css.settingsRowText}>
           <span className={css.settingsRowTitle}>{t('settings.defaultPromptTitle')}</span>
@@ -2133,8 +2247,61 @@ export function apply(ctx: Context): void {
       defaultPrompt: typeof raw.defaultPrompt === 'string' ? raw.defaultPrompt : SUBCHAT_PREFS_DEFAULTS.defaultPrompt,
       bringMode: raw.bringMode === 'context' ? 'context' : 'draft',
       panelHome: raw.panelHome === 'floating' ? 'floating' : 'sidebar-right',
+      enableSideCommand: typeof raw.enableSideCommand === 'boolean' ? raw.enableSideCommand : SUBCHAT_PREFS_DEFAULTS.enableSideCommand,
+      slashTarget: raw.slashTarget === 'active' ? 'active' : 'new',
+      inheritParentContext: typeof raw.inheritParentContext === 'boolean' ? raw.inheritParentContext : SUBCHAT_PREFS_DEFAULTS.inheritParentContext,
+      defaultPermissionMode: raw.defaultPermissionMode === 'inherit' ? 'inherit' : 'read-only',
     })
   })
+
+  // Auto-open the side-chat panel when the user runs `/side` or `/btw` in the
+  // main conversation composer.
+  ctx.effect(() => {
+    return ctx.on('command/executed', (sessionId: string, commandName: string, result?: { kind?: string }) => {
+      if ((commandName !== 'side' && commandName !== 'btw') || result?.kind !== 'success') return
+      const current = currentSessionId()
+      const targetSessionId = current ?? sessionId
+      if (targetSessionId === undefined || targetSessionId === '') return
+      if (current !== undefined && sessionId !== current && !sessionId.startsWith('subchat-')) return
+      store.openPanel(targetSessionId)
+      void refreshList(store, targetSessionId).then((latestSlashChildId) => {
+        if (latestSlashChildId !== undefined && latestSlashChildId !== '') {
+          store.setActive(latestSlashChildId)
+          void refreshHistory(store, latestSlashChildId)
+          void refreshDirectory(store)
+        } else {
+          const tick = store.getSnapshot().panel.focusComposerTick
+          store.patch({ focusComposerTick: tick + 1 })
+        }
+      })
+    })
+  }, 'dsh-side-chat: command/executed sync')
+
+  // Optional shortcut registration: toggle the current session's side-chat panel.
+  ctx.effect(() => {
+    const shortcuts = ctx.get('shortcuts') as SideShortcutsService | undefined
+    if (typeof shortcuts?.register !== 'function') return
+    try {
+      return shortcuts.register({
+        id: 'dsh-side-chat.toggle',
+        label: () => translate(activeLocale, 'shortcut.toggleLabel'),
+        run: () => {
+          const sessionId = currentSessionId()
+          if (sessionId === undefined) return
+          const snap = store.getSnapshot().panel
+          if (snap.open && snap.parentSessionId === sessionId) {
+            store.closePanel()
+          } else {
+            store.openPanel(sessionId)
+            void refreshList(store, sessionId)
+            store.patch({ focusComposerTick: snap.focusComposerTick + 1 })
+          }
+        },
+      })
+    } catch {
+      return undefined
+    }
+  }, 'dsh-side-chat: toggle shortcut')
 
   // Track the current conversation (per-conversation panel state).
   ctx.effect(() => {

@@ -1,3 +1,22 @@
+# 0.7.0
+
+对标 Codex 侧边聊天体验的功能大升级（Phase 1–3）：新增主会话 `/side`、`/btw` 斜杠命令、主会话上下文继承与 `reference-only` 边界声明、默认只读沙箱保护、冷主会话容错以及跨重启历史侧聊恢复与自动短标题；所有 `@deepseek-ai/dsh-*` 兼容下限维持 `>=0.3.0-rc.1` 不变。
+
+- **主会话 `/side`、`/btw` 斜杠命令与快捷键**：
+  - 在 Host 端注册 `/btw`（始终可用）与 `/side`（受设置开关控制，检测到启用中的 `@deepseek-ai/dsh-client-ui-sidechat` 时自动避让 `/side` 避免命令冲突）。
+  - 无参直接回车仅展开侧聊面板并聚焦输入框，不创建空子会话；带问题文本或图片附件回车时直接复用已落盘的附件引用，在不打断主会话的前提下创建或追加到侧边聊天，并支持从子会话内触发时自动重定向到原主会话防止嵌套。
+  - 客户端监听 `command/executed` 零延迟联动展开侧聊面板并切到最新子会话，同时防御式探测 `shortcuts` 服务注册 `dsh-side-chat.toggle` 切换命令。
+- **主会话上下文继承 + `reference-only` 边界声明 + `read_main_session` 只读工具**：
+  - 新建侧聊时默认读取主会话近期记录（涵盖进行中的第 1 轮已落盘步骤、用户提问、助手回复与精简单行 `tool/call` 摘要），按 24,000 字符预算从新到旧截断并转义 `<`，包装 `<main-session-context reference-only="true">` 与边界声明后以 `plugin:dsh-side-chat` 来源注入（对模型可见、对侧聊 UI 透明）。
+  - 在子会话 `setup` 中探测工具注册服务，自动挂载只读工具 `read_main_session`，供侧聊模型在需要时查阅更早历史或主会话最新进展。
+- **默认只读沙箱保护**：
+  - 复用已有 `@deepseek-ai/dsh-sandbox-policy` 的 `setSandboxMode(session, 'read-only')`，新建侧聊默认启用只读沙箱防止与主会话并发改写工作区文件；需要时仍可在面板顶部随时切换权限预设，或在设置中改回「继承主会话」。
+- **冷主会话免 `409` 与跨重启历史侧聊恢复 + 自动短标题**：
+  - `sidechat.inherit` / `sidechat.start` / `sidechat.summarize` 在主会话未激活时自动回退至 `sessionQuery.readSession` 恢复 `cwd` 与最近一次模型路由，消除冷会话 `409` 报错。
+  - `dsh-side-chat-sessions.json` 扩展保存自动提取的首问短标题 `title`（最多 24 字），DSH 重启后自动恢复历史侧聊列表，点开即可浏览记录、追问时按需唤醒子会话，删除时同步清理。
+- **新增设置项与双语词条**：在「侧边聊天」设置面板新增 `/side` 开关、斜杠命令目标（新建 / 追加当前）、继承主会话上下文开关与默认权限策略（只读沙箱 / 继承主会话），附完整中英文文案。
+- **新增验收测试**：补充 `scripts/slash-commands.test.ts` 与 `scripts/parent-context.test.ts`（总计 7 个测试文件、34 条用例全部通过）。
+
 # 0.6.1
 
 跟进适配 DSH **0.3.0-rc.5**（无破坏性插件 API 变更，平滑升级开发依赖与锁文件）。

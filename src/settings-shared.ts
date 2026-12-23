@@ -12,6 +12,12 @@ export type BringMode = 'draft' | 'context'
 /** Where the side-chat panel lives when a side chat is open. */
 export type PanelHome = 'floating' | 'sidebar-right'
 
+/** Where a slash command with input (/side <q>, /btw <q>) routes its question. */
+export type SlashTarget = 'new' | 'active'
+
+/** Default sandbox / permission policy for newly created side chats. */
+export type DefaultPermissionMode = 'read-only' | 'inherit'
+
 /** User-facing side-chat preferences. */
 export interface SubchatPrefs {
   /** Whether the "look up workspace / parent when needed" switch defaults on. */
@@ -24,6 +30,14 @@ export interface SubchatPrefs {
   bringMode: BringMode
   /** Which container hosts the panel: the classic floating right-edge panel, or the new built-in right sidebar. */
   panelHome: PanelHome
+  /** Whether to register the main-session /side command (/btw is always registered). */
+  enableSideCommand: boolean
+  /** Whether /side <q> and /btw <q> open a new side chat or continue the active one. */
+  slashTarget: SlashTarget
+  /** Whether newly created side chats inherit a bounded reference-only snapshot of the main session. */
+  inheritParentContext: boolean
+  /** Default permission policy for new side chats: read-only sandbox or inherit main session. */
+  defaultPermissionMode: DefaultPermissionMode
 }
 
 /** Fallback prefs used whenever the settings document is unreachable or malformed. */
@@ -33,4 +47,8 @@ export const SUBCHAT_PREFS_DEFAULTS: SubchatPrefs = {
   defaultPrompt: '',
   bringMode: 'draft',
   panelHome: 'sidebar-right',
+  enableSideCommand: true,
+  slashTarget: 'new',
+  inheritParentContext: true,
+  defaultPermissionMode: 'read-only',
 }

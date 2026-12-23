@@ -449,10 +449,49 @@ export interface SideAttachmentStore {
   readImage(ref: SideImageAttachmentRef): Promise<{ ref: SideImageAttachmentRef; data: Uint8Array }>
 }
 
+/** One host slash-command invocation passed to a registered command handler. */
+export interface SideCommandInvocation {
+  readonly agent: SideAgent
+  readonly rawInput: string
+  readonly attachments: readonly unknown[]
+  readonly signal: AbortSignal
+}
+
+/** Result returned by a registered host slash-command handler. */
+export type SideCommandResult =
+  | { readonly kind: 'success'; readonly text?: string }
+  | { readonly kind: 'error'; readonly text: string }
+
+/** Definition registered with `ctx.commands.register(...)`. */
+export interface SideCommandDefinition {
+  readonly name: string
+  readonly description: string
+  readonly input?: { readonly hint: string; readonly attachments?: boolean }
+  readonly recordInput?: boolean
+  handler(invocation: SideCommandInvocation): SideCommandResult | Promise<SideCommandResult>
+}
+
 /** The host command registry face (`ctx.commands`). */
 export interface SideCommandsService {
   list(agent: SideAgent): Array<{ name: string; description: string }>
   execute(agent: SideAgent, line: string, submittedAttachments: readonly unknown[], signal: AbortSignal): Promise<unknown>
+  register?(definition: SideCommandDefinition): () => void
+}
+
+/** Optional client shortcut registry face (`ctx.get('shortcuts')`). */
+export interface SideShortcutsService {
+  register?(definition: {
+    id: string
+    label?: string | (() => string)
+    description?: string | (() => string)
+    defaultBinding?: string
+    run: () => void
+  }): () => void
+}
+
+/** Optional per-agent tool registry face (`agentCtx.get('tools')`). */
+export interface SideToolsService {
+  register?(definition: Record<string, unknown>): () => void
 }
 
 /** The per-session composer input face this plugin writes to (draft-only). */

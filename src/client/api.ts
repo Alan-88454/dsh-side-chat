@@ -16,6 +16,7 @@ export type SidechatResult<T> = { ok: true; value: T } | { ok: false; error: Sid
 /** Side-chat list row. */
 export interface SidechatListItem {
   childId: string
+  title?: string
   running: boolean
   runningSince?: number
 }
@@ -89,7 +90,7 @@ export const api = {
   followup: (args: { childId: string; content: PromptContentPart[]; lookupEnabled: boolean }) =>
     call<{ accepted: true }>('sidechat.followup', args),
   list: (args: { parentSessionId: string }) =>
-    call<{ items: SidechatListItem[] }>('sidechat.list', args),
+    call<{ items: SidechatListItem[]; latestSlashChildId?: string }>('sidechat.list', args),
   history: (args: { childId: string }) =>
     call<{ messages: SidechatMessage[] }>('sidechat.history', args),
   stop: (args: { childId: string }) =>
