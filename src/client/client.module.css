@@ -571,6 +571,111 @@
   line-height: 24px;
 }
 
+/* Tool call trace disclosure row */
+.toolStatusIcon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  height: 14px;
+  font-size: 11px;
+  line-height: 14px;
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.toolStatusIcon[data-status='running'] {
+  color: var(--dsw-alias-state-business-primary);
+  animation: panelRunningPulse 1s ease-in-out infinite alternate;
+}
+
+.toolStatusIcon[data-status='error'] {
+  color: var(--dsw-alias-state-error-primary);
+}
+
+.toolSummary {
+  min-width: 0;
+  color: var(--dsw-alias-label-tertiary);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  overflow: hidden;
+  font-size: 13px;
+  line-height: 22px;
+  font-family: var(--dsw-font-mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace);
+}
+
+.toolBody {
+  margin: 4px 0 4px 22px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  background: var(--dsw-specific-bubble);
+  color: var(--dsw-alias-label-secondary);
+  font-family: var(--dsw-font-mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace);
+  font-size: 12px;
+  line-height: 18px;
+  white-space: pre-wrap;
+  word-break: break-word;
+  max-height: 200px;
+  overflow-y: auto;
+}
+
+/* Pending child-session interaction banner (approval / question blocker) */
+.pendingBanner {
+  flex: none;
+  margin: 0 14px 4px;
+  padding: 8px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--dsw-alias-state-warning-primary, var(--dsw-alias-state-business-primary));
+  background: var(--dsw-specific-bubble);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.pendingBannerText {
+  color: var(--dsw-alias-label-primary);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.pendingBannerActions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.pendingBannerBtn {
+  font-family: var(--dsw-font-family);
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--dsw-alias-label-primary);
+  background: transparent;
+  border: 1px solid var(--dsw-alias-border-l1);
+  border-radius: 999px;
+  padding: 2px 10px;
+  cursor: pointer;
+}
+
+.pendingBannerBtn:hover {
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+
+/* Official embedded conversation.content host inside docked side chat */
+.embeddedConversationWrap {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.panelFooterBring {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
 .panelRunning {
   align-self: flex-start;
   display: inline-flex;

@@ -126,7 +126,31 @@ export interface SidePendingInteractionStore {
   subscribe(fn: () => void): () => void
 }
 
-/** The client sessions service face (list feed + scope resolution). */
+/** One retained client Session reference returned by `sessions.retain(...)`. */
+export interface SideSessionReference {
+  readonly sessionId: string
+  readonly binding: unknown
+  release(): void
+}
+
+/** Props accepted by the framework-injected `SessionProvider` component. */
+export interface SideSessionProviderProps {
+  readonly session?: SideSessionReference | undefined
+  empty?: (() => unknown) | undefined
+  children?: unknown
+}
+
+/** Framework-injected Session scope provider (supplied to slot components with session children). */
+export type SideSessionProviderComponent = (props: SideSessionProviderProps) => unknown
+
+/** Framework-injected Factory slot renderer (e.g. `renderFactorySlot('conversation.content', ...)`). */
+export type SideRenderFactorySlot = (
+  name: string,
+  props: Record<string, unknown>,
+  options?: { slots?: Record<string, unknown>; fallback?: unknown },
+) => unknown
+
+/** The client sessions service face (list feed + scope resolution + retain). */
 export interface SideSessionsService {
   list: {
     getSnapshot(): SideSessionList
@@ -134,6 +158,8 @@ export interface SideSessionsService {
   }
   /** Resolve an Agent-scoped context view for a listed session id (use-and-discard). */
   scope(id: string): Context | undefined
+  /** Retain an ordinary Session for embedded rendering without claiming mainView. */
+  retain?(target: string, options: { source: string; facets?: { conversation?: boolean }; connection?: boolean }): SideSessionReference
 }
 
 /** Minimal standard binding of one Session scope (`uiSession.adapter.current`). */

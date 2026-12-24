@@ -12,6 +12,9 @@ export type BringMode = 'draft' | 'context'
 /** Where the side-chat panel lives when a side chat is open. */
 export type PanelHome = 'floating' | 'sidebar-right'
 
+/** Which conversation view renders an active side chat inside the docked panel. */
+export type PanelRenderer = 'embedded' | 'classic'
+
 /** Where a slash command with input (/side <q>, /btw <q>) routes its question. */
 export type SlashTarget = 'new' | 'active'
 
@@ -30,6 +33,8 @@ export interface SubchatPrefs {
   bringMode: BringMode
   /** Which container hosts the panel: the classic floating right-edge panel, or the new built-in right sidebar. */
   panelHome: PanelHome
+  /** Whether docked active side chats use the official embedded Conversation UI (`embedded`) or the classic lightweight view (`classic`). */
+  panelRenderer: PanelRenderer
   /** Whether to register the main-session /side command (/btw is always registered). */
   enableSideCommand: boolean
   /** Whether /side <q> and /btw <q> open a new side chat or continue the active one. */
@@ -47,6 +52,7 @@ export const SUBCHAT_PREFS_DEFAULTS: SubchatPrefs = {
   defaultPrompt: '',
   bringMode: 'draft',
   panelHome: 'sidebar-right',
+  panelRenderer: 'embedded',
   enableSideCommand: true,
   slashTarget: 'new',
   inheritParentContext: true,

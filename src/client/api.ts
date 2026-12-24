@@ -34,8 +34,20 @@ export interface SidechatImageRef {
   name?: string
 }
 
+/** Execution status of one tool call block. */
+export type SidechatToolStatus = 'running' | 'done' | 'error'
+
 /** One transcript message block. */
-export type SidechatMessageBlock = { type: 'text'; text: string } | { type: 'image'; ref: SidechatImageRef } | { type: 'reasoning'; text: string }
+export type SidechatMessageBlock =
+  | { type: 'text'; text: string }
+  | { type: 'image'; ref: SidechatImageRef }
+  | { type: 'reasoning'; text: string }
+  | { type: 'tool'; callId: string; name: string; summary: string; status: SidechatToolStatus; detail?: string }
+
+/** Response shape for `sidechat.history` (supports `afterSeq` incremental skip). */
+export type SidechatHistoryResponse =
+  | { unchanged: true; lastSeq: number }
+  | { unchanged?: false; lastSeq?: number; messages: SidechatMessage[] }
 
 /** One transcript message. */
 export interface SidechatMessage {
@@ -91,8 +103,8 @@ export const api = {
     call<{ accepted: true }>('sidechat.followup', args),
   list: (args: { parentSessionId: string }) =>
     call<{ items: SidechatListItem[]; latestSlashChildId?: string }>('sidechat.list', args),
-  history: (args: { childId: string }) =>
-    call<{ messages: SidechatMessage[] }>('sidechat.history', args),
+  history: (args: { childId: string; afterSeq?: number }) =>
+    call<SidechatHistoryResponse>('sidechat.history', args),
   stop: (args: { childId: string }) =>
     call<{ accepted: true }>('sidechat.stop', args),
   selectModel: (args: { childId: string; provider: string; model: string; reasoningEffort?: string }) =>

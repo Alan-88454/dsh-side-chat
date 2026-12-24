@@ -195,8 +195,15 @@ type PromptContentPart = { type: 'text'; text: string } | { type: 'image'; media
 /** Model-facing content block (text or durable image reference). */
 type ContentBlock = { type: 'text'; text: string } | { type: 'image'; attachment: SideImageAttachmentRef }
 
-/** One transcript block (text or durable image reference). */
-type TranscriptBlock = { type: 'text'; text: string } | { type: 'image'; ref: SideImageAttachmentRef } | { type: 'reasoning'; text: string }
+/** Execution status of one tool call folded into the side-chat transcript. */
+export type TranscriptToolStatus = 'running' | 'done' | 'error'
+
+/** One transcript block (text, durable image reference, reasoning, or tool call trace). */
+export type TranscriptBlock =
+  | { type: 'text'; text: string }
+  | { type: 'image'; ref: SideImageAttachmentRef }
+  | { type: 'reasoning'; text: string }
+  | { type: 'tool'; callId: string; name: string; summary: string; status: TranscriptToolStatus; detail?: string }
 
 /** The lookup guidance appended as an extra text block (hidden from the UI). */
 const GUIDANCE_MARKER = '[sidechat-guidance]'
@@ -358,9 +365,105 @@ function userMessage(content: ContentBlock[]): { id: string; role: 'user'; conte
   }
 }
 
-/** Fold a raw session event log into a minimal user/assistant transcript with image refs. */
-function foldTranscript(events: readonly { type: string; data: Record<string, unknown> }[]): Array<{ role: 'user' | 'assistant'; blocks: TranscriptBlock[] }> {
-  const fold = (content: unknown): TranscriptBlock[] => {
+/** Pick a concise single-line summary string from tool call input arguments. */
+function summarizeToolInput(input: unknown): string {
+  if (typeof input === 'string') {
+    const compact = input.replace(/\s+/g, ' ').trim()
+    return compact.length > 120 ? `${compact.slice(0, 120)}…` : compact
+  }
+  if (input !== null && typeof input === 'object' && !Array.isArray(input)) {
+    const obj = input as Record<string, unknown>
+    const primaryKeys = ['path', 'file_path', 'filePath', 'pattern', 'query', 'command', 'cmd', 'url', 'target', 'sessionId', 'name']
+    for (const key of primaryKeys) {
+      const value = obj[key]
+      if (typeof value === 'string' && value.trim() !== '') {
+        const compact = value.replace(/\s+/g, ' ').trim()
+        return compact.length > 120 ? `${compact.slice(0, 120)}…` : compact
+      }
+    }
+  }
+  if (input !== null && input !== undefined) {
+    try {
+      const compact = JSON.stringify(input).replace(/\s+/g, ' ').trim()
+      if (compact !== '{}' && compact !== '[]') {
+        return compact.length > 120 ? `${compact.slice(0, 120)}…` : compact
+      }
+    } catch {
+      // Ignore unserializable input
+    }
+  }
+  return ''
+}
+
+/** Format an expandable detail preview for a tool call's arguments. */
+function formatToolDetail(input: unknown): string | undefined {
+  if (input === null || input === undefined) return undefined
+  let text = ''
+  if (typeof input === 'string') {
+    text = input.trim()
+  } else {
+    try {
+      text = JSON.stringify(input, null, 2)
+    } catch {
+      text = ''
+    }
+  }
+  if (text === '' || text === '{}' || text === '[]') return undefined
+  return text.length > 1200 ? `${text.slice(0, 1200)}…` : text
+}
+
+/** Determine whether a tool/result payload represents an error outcome. */
+function isToolResultError(data: Record<string, unknown>): boolean {
+  if (data.isError === true || data.is_error === true || data.ok === false) return true
+  if (data.status === 'error' || data.status === 'failed') return true
+  if (data.error !== undefined && data.error !== null && data.error !== false && data.error !== '') return true
+  return false
+}
+
+/** Fold a raw session event log into a minimal user/assistant transcript with image refs and tool call traces. */
+export function foldTranscript(events: readonly { type: string; data: Record<string, unknown> }[]): Array<{ role: 'user' | 'assistant'; blocks: TranscriptBlock[] }> {
+  const messages: Array<{ role: 'user' | 'assistant'; blocks: TranscriptBlock[] }> = []
+  const toolBlocksById = new Map<string, Extract<TranscriptBlock, { type: 'tool' }>>()
+  let syntheticToolSeq = 0
+
+  const registerToolBlock = (
+    rawCallId: unknown,
+    rawName: unknown,
+    rawInput: unknown,
+  ): Extract<TranscriptBlock, { type: 'tool' }> | null => {
+    const callId = typeof rawCallId === 'string' && rawCallId.trim() !== ''
+      ? rawCallId.trim()
+      : `tool-${++syntheticToolSeq}`
+    const name = typeof rawName === 'string' && rawName.trim() !== '' ? rawName.trim() : 'tool'
+    const summary = summarizeToolInput(rawInput)
+    const detail = formatToolDetail(rawInput)
+    const existing = toolBlocksById.get(callId)
+    if (existing !== undefined) {
+      if (existing.summary === '' && summary !== '') existing.summary = summary
+      if (existing.detail === undefined && detail !== undefined) existing.detail = detail
+      return null
+    }
+    const block: Extract<TranscriptBlock, { type: 'tool' }> = {
+      type: 'tool',
+      callId,
+      name,
+      summary,
+      status: 'running',
+      ...(detail !== undefined ? { detail } : {}),
+    }
+    toolBlocksById.set(callId, block)
+    return block
+  }
+
+  const applyToolResult = (rawCallId: unknown, data: Record<string, unknown>): void => {
+    const callId = typeof rawCallId === 'string' ? rawCallId.trim() : ''
+    if (callId === '') return
+    const block = toolBlocksById.get(callId)
+    if (block === undefined) return
+    block.status = isToolResultError(data) ? 'error' : 'done'
+  }
+
+  const fold = (content: unknown, allowTools: boolean): TranscriptBlock[] => {
     if (!Array.isArray(content)) return []
     const blocks: TranscriptBlock[] = []
     for (const raw of content) {
@@ -373,23 +476,42 @@ function foldTranscript(events: readonly { type: string; data: Record<string, un
         blocks.push({ type: 'image', ref: b.attachment as SideImageAttachmentRef })
       } else if (b?.type === 'reasoning' && typeof b.text === 'string') {
         blocks.push({ type: 'reasoning', text: b.text })
+      } else if (allowTools && (b?.type === 'tool-call' || b?.type === 'tool_use' || b?.type === 'tool_call')) {
+        const toolBlock = registerToolBlock(b.callId ?? b.id ?? b.toolCallId, b.name ?? b.toolName, b.input ?? b.args ?? b.arguments)
+        if (toolBlock !== null) blocks.push(toolBlock)
+      } else if (!allowTools && (b?.type === 'tool-result' || b?.type === 'tool_result')) {
+        applyToolResult(b.callId ?? b.tool_use_id ?? b.toolCallId ?? b.id, b)
       }
     }
     return blocks
   }
-  const messages: Array<{ role: 'user' | 'assistant'; blocks: TranscriptBlock[] }> = []
+
   for (const event of events) {
     if (event.type === 'user/message') {
       // Skip plugin-injected runtime context (system prompt contexts like the
       // sandbox policy), which the loop projects as user/message events.
       const source = (event.data as { source?: { kind?: string } }).source
       if (source !== undefined && source.kind !== 'user') continue
-      const blocks = fold(event.data.content)
+      const blocks = fold(event.data.content, false)
       if (blocks.length > 0) messages.push({ role: 'user', blocks })
     } else if (event.type === 'assistant/message') {
       const message = event.data.message as Record<string, unknown> | null
-      const blocks = fold(message?.content)
+      const blocks = fold(message?.content, true)
       if (blocks.length > 0) messages.push({ role: 'assistant', blocks })
+    } else if (event.type === 'tool/call') {
+      const data = event.data as Record<string, unknown>
+      const toolBlock = registerToolBlock(data.callId ?? data.id ?? data.toolCallId, data.name ?? data.toolName, data.input ?? data.args ?? data.arguments)
+      if (toolBlock !== null) {
+        const last = messages[messages.length - 1]
+        if (last !== undefined && last.role === 'assistant') {
+          last.blocks.push(toolBlock)
+        } else {
+          messages.push({ role: 'assistant', blocks: [toolBlock] })
+        }
+      }
+    } else if (event.type === 'tool/result') {
+      const data = event.data as Record<string, unknown>
+      applyToolResult(data.callId ?? data.id ?? data.toolCallId, data)
     }
   }
   return messages
@@ -415,6 +537,7 @@ const PrefsSchema: z<SubchatPrefs> = z.object({
   defaultPrompt: z.string().default(SUBCHAT_PREFS_DEFAULTS.defaultPrompt),
   bringMode: z.union(['draft', 'context']).default(SUBCHAT_PREFS_DEFAULTS.bringMode),
   panelHome: z.union(['floating', 'sidebar-right']).default(SUBCHAT_PREFS_DEFAULTS.panelHome),
+  panelRenderer: z.union(['embedded', 'classic']).default(SUBCHAT_PREFS_DEFAULTS.panelRenderer),
   enableSideCommand: z.boolean().default(SUBCHAT_PREFS_DEFAULTS.enableSideCommand),
   slashTarget: z.union(['new', 'active']).default(SUBCHAT_PREFS_DEFAULTS.slashTarget),
   inheritParentContext: z.boolean().default(SUBCHAT_PREFS_DEFAULTS.inheritParentContext),
@@ -452,6 +575,7 @@ function buildApi(
       defaultPrompt: typeof raw.defaultPrompt === 'string' ? raw.defaultPrompt : SUBCHAT_PREFS_DEFAULTS.defaultPrompt,
       bringMode: raw.bringMode === 'context' ? 'context' : 'draft',
       panelHome: raw.panelHome === 'floating' ? 'floating' : 'sidebar-right',
+      panelRenderer: raw.panelRenderer === 'classic' ? 'classic' : 'embedded',
       enableSideCommand: typeof raw.enableSideCommand === 'boolean' ? raw.enableSideCommand : SUBCHAT_PREFS_DEFAULTS.enableSideCommand,
       slashTarget: raw.slashTarget === 'active' ? 'active' : 'new',
       inheritParentContext: typeof raw.inheritParentContext === 'boolean' ? raw.inheritParentContext : SUBCHAT_PREFS_DEFAULTS.inheritParentContext,
@@ -780,6 +904,25 @@ function buildApi(
     void record.handle.agent.whenIdle().then(() => { settleTurn(record) }, () => { settleTurn(record) })
   }
 
+  /**
+   * Keep a side-chat session archived after any turn ends — including turns
+   * submitted directly through the official embedded `conversation.content`
+   * composer rather than `sidechat.followup`.
+   */
+  const installArchiveGuard = (agentCtx: Context, childId: string): void => {
+    if (typeof agentCtx.on !== 'function') return
+    const rearchiveIfIdle = (): void => {
+      const rec = sideChats.get(childId)
+      if (rec !== undefined && rec.pendingTurns > 0) return
+      void archiveChild(childId)
+    }
+    try {
+      agentCtx.on('turn/end', rearchiveIfIdle)
+    } catch {
+      // Ignore on hosts that do not expose turn/end on the agent context.
+    }
+  }
+
   /** Mount the read-only `read_main_session` tool on a child agent context when supported. */
   const registerReadMainSessionTool = (agentCtx: Context, parentSessionId: string): void => {
     try {
@@ -859,6 +1002,7 @@ function buildApi(
         }
         // Register the read-only parent-session reader tool when the host exposes tools.
         registerReadMainSessionTool(agentCtx, parentSessionId)
+        installArchiveGuard(agentCtx, childId)
         if (durableModelSelection) {
           ;(installModelSelection as SideInstallModelSwitchNotice | undefined)?.(agentCtx)
           return
@@ -1002,6 +1146,7 @@ function buildApi(
           ctx.agentPresets.composeFrom(agentCtx, parentCtx)
         }
         registerReadMainSessionTool(agentCtx, stored.parentSessionId)
+        installArchiveGuard(agentCtx, stored.childId)
         if (durableModelSelection) {
           ;(installModelSelection as SideInstallModelSwitchNotice | undefined)?.(agentCtx)
           return
@@ -1104,9 +1249,14 @@ function buildApi(
     return { accepted: true }
   }
 
-  /** Fold one side chat's transcript. */
-  const history = async (payload: unknown): Promise<{ messages: Array<{ role: 'user' | 'assistant'; blocks: TranscriptBlock[] }> }> => {
+  /** Fold one side chat's transcript (supports `afterSeq` incremental polling). */
+  const history = async (payload: unknown): Promise<
+    | { unchanged: true; lastSeq: number }
+    | { unchanged: false; lastSeq: number; messages: Array<{ role: 'user' | 'assistant'; blocks: TranscriptBlock[] }> }
+  > => {
     const childId = requireString(payload, 'childId')
+    const rawAfterSeq = (payload as Record<string, unknown> | null)?.afterSeq
+    const afterSeq = typeof rawAfterSeq === 'number' && Number.isFinite(rawAfterSeq) ? rawAfterSeq : undefined
     let events: readonly SideSessionEvent[]
     try {
       events = (await ctx.sessionQuery.readSession(childId)).events
@@ -1115,7 +1265,11 @@ function buildApi(
       // previous run) is a client-side absence, not a host fault.
       throw new SidechatError('not-found', error instanceof Error ? error.message : String(error), 404)
     }
-    return { messages: foldTranscript(events) }
+    const lastSeq = events.reduce((max, event) => (typeof event.seq === 'number' && event.seq > max ? event.seq : max), 0)
+    if (afterSeq !== undefined && lastSeq === afterSeq) {
+      return { unchanged: true, lastSeq }
+    }
+    return { unchanged: false, lastSeq, messages: foldTranscript(events) }
   }
 
   /** The deployment-resolved image policy (for client-side fast-path checks). */

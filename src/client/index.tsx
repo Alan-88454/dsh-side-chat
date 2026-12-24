@@ -5,7 +5,7 @@
  * section. The panel is isolated per current conversation and talks to the
  * host /sidechat API.
  */
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ComponentType, type CSSProperties, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react'
 import { useSyncExternalStore } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import {
@@ -29,7 +29,18 @@ import {
   type ImageLoader,
 } from './attachments/index.ts'
 import { SidechatErrorBoundary } from './ErrorBoundary.tsx'
-import type { Context, SidePendingInteraction, SideQuestionItem, SideQuestionOption, SideShortcutsService, SideSidebarRight, SideSidebarRightTabs } from '../context-types.ts'
+import type {
+  Context,
+  SidePendingInteraction,
+  SideQuestionItem,
+  SideQuestionOption,
+  SideRenderFactorySlot,
+  SideSessionProviderComponent,
+  SideSessionReference,
+  SideShortcutsService,
+  SideSidebarRight,
+  SideSidebarRightTabs,
+} from '../context-types.ts'
 import {
   api,
   type PromptContentPart,
@@ -38,6 +49,7 @@ import {
   type SidechatListItem,
   type SidechatMessage,
   type SidechatPermissions,
+  type SidechatToolStatus,
 } from './api.ts'
 import { en, LOCALE_NS, zh, type SidechatLocaleKey } from './locales.ts'
 import { SUBCHAT_PREFS_DEFAULTS, type SubchatPrefs } from '../settings-shared.ts'
@@ -61,6 +73,8 @@ interface PanelState {
   activeChildId: string | null
   items: SidechatListItem[]
   messages: SidechatMessage[]
+  /** Highest session event sequence already fetched for `activeChildId` (for `afterSeq` incremental polling). */
+  lastHistorySeq: number | null
   draft: string
   /** Staged selection shown as an attachment while "send immediately" is off. */
   attachment: string | null
@@ -91,6 +105,8 @@ interface SidechatSnapshot {
   prefs: SubchatPrefs
   /** The current main conversation's pending user-question dialog (null = none). */
   mainQuestion: SideQuestionItem[] | null
+  /** Pending interaction (e.g. tool approval / question) blocking the active side chat (null = none). */
+  childPendingInteraction: SidePendingInteraction | null
   /** Question ids the user deleted from the panel list. */
   dismissedQuestionIds: string[]
   /**
@@ -109,6 +125,7 @@ interface SidechatStore {
   setAnchor(anchor: SelectionAnchor | null): void
   setPrefs(prefs: SubchatPrefs): void
   setMainQuestion(questions: SideQuestionItem[] | null): void
+  setChildPendingInteraction(interaction: SidePendingInteraction | null): void
   dismissQuestion(id: string): void
   dismissAllQuestions(ids: string[]): void
   openPanel(parentSessionId: string): void
@@ -128,6 +145,7 @@ function emptyPanel(): PanelState {
     activeChildId: null,
     items: [],
     messages: [],
+    lastHistorySeq: null,
     draft: '',
     attachment: null,
     attachments: [],
@@ -154,6 +172,7 @@ function createStore(): SidechatStore {
   let anchor: SelectionAnchor | null = null
   let prefs: SubchatPrefs = { ...SUBCHAT_PREFS_DEFAULTS }
   let mainQuestion: SideQuestionItem[] | null = null
+  let childPendingInteraction: SidePendingInteraction | null = null
   let dismissedQuestionIds: string[] = []
   // Optimistic until the dock effect has inspected the services: a deployment
   // whose sidebar services are missing flips this to false and the panel
@@ -169,10 +188,10 @@ function createStore(): SidechatStore {
   let dockLaunch: (() => void) | null = null
   // Cached snapshot: useSyncExternalStore compares identity, so the object is
   // only rebuilt on a mutation — never inside getSnapshot itself.
-  let snapshot: SidechatSnapshot = { current, panel, anchor, prefs, mainQuestion, dismissedQuestionIds, dockAvailable }
+  let snapshot: SidechatSnapshot = { current, panel, anchor, prefs, mainQuestion, childPendingInteraction, dismissedQuestionIds, dockAvailable }
 
   const notify = (): void => {
-    snapshot = { current, panel, anchor, prefs, mainQuestion, dismissedQuestionIds, dockAvailable }
+    snapshot = { current, panel, anchor, prefs, mainQuestion, childPendingInteraction, dismissedQuestionIds, dockAvailable }
     for (const fn of [...listeners]) fn()
   }
 
@@ -191,6 +210,7 @@ function createStore(): SidechatStore {
         : (bySession.get(next) ?? { ...emptyPanel(), parentSessionId: next, lookup: prefs.lookupDefault })
       anchor = null
       mainQuestion = null
+      childPendingInteraction = null
       dismissedQuestionIds = []
       notify()
     },
@@ -206,6 +226,17 @@ function createStore(): SidechatStore {
       mainQuestion = questions
       // Keep dismissal state: a dismissed question must not reappear just
       // because the pending snapshot re-publishes while the dialog is still open.
+      notify()
+    },
+    setChildPendingInteraction(interaction) {
+      if (
+        childPendingInteraction?.key === interaction?.key
+        && childPendingInteraction?.kind === interaction?.kind
+        && childPendingInteraction?.sessionId === interaction?.sessionId
+      ) {
+        return
+      }
+      childPendingInteraction = interaction
       notify()
     },
     dismissQuestion(id) {
@@ -236,7 +267,8 @@ function createStore(): SidechatStore {
       notify()
     },
     setActive(childId) {
-      panel = { ...panel, activeChildId: childId, messages: [], error: null }
+      panel = { ...panel, activeChildId: childId, messages: [], lastHistorySeq: null, error: null }
+      childPendingInteraction = null
       notify()
     },
     patch(partial) {
@@ -348,10 +380,20 @@ function setItemRunning(store: SidechatStore, childId: string, running: boolean)
   store.patch({ items: items.map((i) => (i.childId === childId ? { ...i, running } : i)) })
 }
 
-/** Pull the active side chat's transcript. */
-async function refreshHistory(store: SidechatStore, childId: string): Promise<void> {
-  const result = await api.history({ childId })
-  if (result.ok) store.patch({ messages: result.value.messages })
+/** Pull the active side chat's transcript (uses `afterSeq` to skip unchanged polls). */
+async function refreshHistory(store: SidechatStore, childId: string, force = false): Promise<void> {
+  const snap = store.getSnapshot().panel
+  const afterSeq = (!force && snap.activeChildId === childId && snap.lastHistorySeq !== null)
+    ? snap.lastHistorySeq
+    : undefined
+  const result = await api.history(afterSeq !== undefined ? { childId, afterSeq } : { childId })
+  if (!result.ok) return
+  if (store.getSnapshot().panel.activeChildId !== childId) return
+  if (result.value.unchanged === true) return
+  store.patch({
+    messages: result.value.messages,
+    lastHistorySeq: typeof result.value.lastSeq === 'number' ? result.value.lastSeq : null,
+  })
 }
 
 /** Pull the model directory + permission catalog once. */
@@ -403,6 +445,36 @@ function ReasoningRow(props: { text: string; t: (key: SidechatLocaleKey) => stri
       collapsedContent={<span className={css.reasoningSummary}>{summary}</span>}
     >
       <div className={css.reasoningBody}>{props.text}</div>
+    </DisclosureRow>
+  )
+}
+
+/** Compact single-line collapsible disclosure row for one side-chat tool call. */
+function ToolCallRow(props: {
+  name: string
+  summary: string
+  status: SidechatToolStatus
+  detail?: string
+  t: (key: SidechatLocaleKey) => string
+}) {
+  const [expanded, setExpanded] = useState(false)
+  const hasDetail = props.detail !== undefined && props.detail !== ''
+  const statusGlyph = props.status === 'running' ? '●' : (props.status === 'error' ? '✕' : '✓')
+  const statusLabel = props.status === 'running'
+    ? props.t('tool.running')
+    : (props.status === 'error' ? props.t('tool.error') : props.t('tool.done'))
+  const collapsedText = props.summary !== '' ? `· ${props.summary}` : statusLabel
+  return (
+    <DisclosureRow
+      icon={<span className={css.toolStatusIcon} data-status={props.status} aria-label={statusLabel}>{statusGlyph}</span>}
+      title={props.name}
+      open={hasDetail && expanded}
+      expandable={hasDetail}
+      expandOnRowClick={hasDetail}
+      onToggle={() => { if (hasDetail) setExpanded((value) => !value) }}
+      collapsedContent={<span className={css.toolSummary}>{collapsedText}</span>}
+    >
+      {hasDetail && <pre className={css.toolBody}>{props.detail}</pre>}
     </DisclosureRow>
   )
 }
@@ -913,6 +985,62 @@ function QuestionFab(props: {
   )
 }
 
+/**
+ * Mounts DSH's official embedded `conversation.content` factory for one
+ * retained ordinary side-chat session, releasing the retain cleanly on switch
+ * or unmount and falling back automatically if the host does not support retain.
+ */
+function EmbeddedConversationHost(props: {
+  childId: string
+  retainSession: (childId: string) => SideSessionReference | undefined
+  SessionProvider: SideSessionProviderComponent
+  renderFactorySlot: SideRenderFactorySlot
+  onUnavailable: () => void
+}) {
+  const { childId, retainSession, SessionProvider, renderFactorySlot, onUnavailable } = props
+  const [reference, setReference] = useState<SideSessionReference | null>(null)
+
+  useEffect(() => {
+    let ref: SideSessionReference | undefined
+    try {
+      ref = retainSession(childId)
+    } catch {
+      onUnavailable()
+      return
+    }
+    if (ref === undefined) {
+      onUnavailable()
+      return
+    }
+    setReference(ref)
+    return () => {
+      setReference(null)
+      try {
+        ref?.release()
+      } catch {
+        // Ignore release errors during teardown.
+      }
+    }
+  }, [childId, retainSession, onUnavailable])
+
+  if (reference === null) return null
+  const Provider = SessionProvider as unknown as ComponentType<{ session?: SideSessionReference; children?: ReactNode }>
+  return (
+    <div className={css.embeddedConversationWrap} data-sidechat-embedded={childId}>
+      <SidechatErrorBoundary label="embedded-conversation">
+        <Provider session={reference}>
+          {renderFactorySlot('conversation.content', {
+            variant: 'embedded',
+            phase: 'active',
+            hero: false,
+            onWorkspaceSelected: () => {},
+          }) as ReactNode}
+        </Provider>
+      </SidechatErrorBoundary>
+    </div>
+  )
+}
+
 /** Panel width bounds. The panel never takes more than ~40% of the window and
  * never squeezes the main chat below a usable minimum — so the panel adapts to
  * whatever resolution / zoom the browser window is at. */
@@ -958,8 +1086,77 @@ function SidechatPanel(props: {
   embedded?: boolean
   /** A built-in sidebar overlay (fullscreen preview / floating panel) owns the viewport: hide this panel. */
   conflictHidden?: boolean
+  /** Framework-injected SessionProvider (present in docked slot mode). */
+  SessionProvider?: SideSessionProviderComponent
+  /** Framework-injected factory slot renderer (present in docked slot mode). */
+  renderFactorySlot?: SideRenderFactorySlot
+  /** Retain an ordinary child session for official embedded Conversation rendering. */
+  retainSession?: (childId: string) => SideSessionReference | undefined
 }) {
-  const { panel, mainQuestion, dismissedQuestionIds } = useSyncExternalStore(props.store.subscribe, props.store.getSnapshot)
+  const { panel, prefs, mainQuestion, childPendingInteraction, dismissedQuestionIds } = useSyncExternalStore(props.store.subscribe, props.store.getSnapshot)
+  const [embeddedFallback, setEmbeddedFallback] = useState(false)
+  const [bringingLatest, setBringingLatest] = useState<'direct' | 'summarize' | null>(null)
+
+  // Reset fallback whenever the active child changes so a transient error on
+  // one session does not permanently disable embedded mode for others.
+  useEffect(() => {
+    setEmbeddedFallback(false)
+  }, [panel.activeChildId])
+
+  const useEmbeddedConversation = Boolean(
+    props.embedded
+    && prefs.panelRenderer === 'embedded'
+    && panel.activeChildId !== null
+    && panel.attachment === null
+    && panel.attachments.length === 0
+    && !embeddedFallback
+    && props.SessionProvider !== undefined
+    && props.renderFactorySlot !== undefined
+    && props.retainSession !== undefined,
+  )
+
+  const handleEmbeddedUnavailable = useCallback(() => {
+    setEmbeddedFallback(true)
+  }, [])
+
+  /** Fetch the latest assistant reply text of the active side chat and bring it back to main. */
+  const bringLatestReply = useCallback((mode: 'direct' | 'summarize') => {
+    const childId = panel.activeChildId
+    if (childId === null) return
+    setBringingLatest(mode)
+    void api.history({ childId }).then(async (res) => {
+      if (!res.ok || res.value.unchanged === true) {
+        props.store.patch({ error: props.t('insert.failed') })
+        return
+      }
+      let latestText = ''
+      for (let i = res.value.messages.length - 1; i >= 0; i -= 1) {
+        const msg = res.value.messages[i]
+        if (msg?.role !== 'assistant') continue
+        const joined = msg.blocks
+          .filter((b): b is { type: 'text'; text: string } => b.type === 'text')
+          .map((b) => b.text)
+          .join('\n')
+          .trim()
+        if (joined !== '') {
+          latestText = joined
+          break
+        }
+      }
+      if (latestText === '') {
+        props.store.patch({ error: props.t('insert.noAssistantReply') })
+        return
+      }
+      const ok = mode === 'direct'
+        ? await props.bringToMain(latestText)
+        : await props.summarizeBring(latestText)
+      if (!ok) {
+        props.store.patch({ error: props.t(mode === 'direct' ? 'insert.failed' : 'insert.summarizeFailed') })
+      }
+    }).finally(() => {
+      setBringingLatest(null)
+    })
+  }, [panel.activeChildId, props])
   const scrollRef = useRef<HTMLDivElement | null>(null)
   const markdownLabels = useMemo(() => ({
     code: { copyLabel: props.t('panel.copy'), copiedLabel: props.t('panel.copied') },
@@ -1127,12 +1324,14 @@ function SidechatPanel(props: {
       const childId = snap.activeChildId
       if (childId === null) return
       void refreshList(props.store, snap.parentSessionId)
-      void refreshHistory(props.store, childId)
+      if (!useEmbeddedConversation) {
+        void refreshHistory(props.store, childId)
+      }
     }
     tick()
     const id = window.setInterval(tick, 1200)
     return () => { window.clearInterval(id) }
-  }, [panel.open, panel.activeChildId, props.store])
+  }, [panel.open, panel.activeChildId, props.store, useEmbeddedConversation])
 
   const send = useCallback(() => {
     const draft = panel.draft.trim()
@@ -1556,11 +1755,46 @@ function SidechatPanel(props: {
             )}
       </div>
 
+      {useEmbeddedConversation && panel.activeChildId !== null && props.SessionProvider !== undefined && props.renderFactorySlot !== undefined && props.retainSession !== undefined ? (
+        <>
+          <EmbeddedConversationHost
+            childId={panel.activeChildId}
+            retainSession={props.retainSession}
+            SessionProvider={props.SessionProvider}
+            renderFactorySlot={props.renderFactorySlot}
+            onUnavailable={handleEmbeddedUnavailable}
+          />
+          {panel.error !== null && <div className={css.panelError} style={{ padding: '4px 14px' }}>{props.t('panel.error')}: {panel.error}</div>}
+          <div className={css.panelFooter}>
+            <div className={css.panelFooterBring}>
+              <button
+                type="button"
+                className={css.messageInsertButton}
+                disabled={bringingLatest !== null}
+                onClick={() => { bringLatestReply('direct') }}
+              >
+                {props.t('insert.bringLatest')}
+              </button>
+              <button
+                type="button"
+                className={css.messageInsertButton}
+                disabled={bringingLatest !== null}
+                onClick={() => { bringLatestReply('summarize') }}
+              >
+                {bringingLatest === 'summarize' ? props.t('insert.summarizing') : props.t('insert.summarizeLatest')}
+              </button>
+            </div>
+            <button type="button" className={css.panelDispose} onClick={dispose}>{props.t('panel.dispose')}</button>
+          </div>
+        </>
+      ) : (
+      <>
       <div className={css.panelTranscript} ref={scrollRef}>
         {panel.messages.map((message, index) => {
           const textBlocks = message.blocks.filter((b) => b.type === 'text')
           const imageBlocks = message.blocks.filter((b) => b.type === 'image')
           const reasoningBlocks = message.blocks.filter((b) => b.type === 'reasoning')
+          const toolBlocks = message.blocks.filter((b) => b.type === 'tool')
           const text = textBlocks.map((b) => (b.type === 'text' ? b.text : '')).join('\n')
           const images = imageBlocks.map((b) => (b.type === 'image' ? { attachment: b.ref } : null)).filter((x): x is { attachment: SidechatImageRef } => x !== null)
           if (message.role === 'user') {
@@ -1577,6 +1811,18 @@ function SidechatPanel(props: {
             <div key={index} className={css.messageAssistant} data-sidechat-role="assistant">
               {reasoningBlocks.map((block, rIndex) => (
                 <ReasoningRow key={rIndex} text={block.type === 'reasoning' ? block.text : ''} t={props.t} />
+              ))}
+              {toolBlocks.map((block, tIndex) => (
+                block.type === 'tool' ? (
+                  <ToolCallRow
+                    key={block.callId || tIndex}
+                    name={block.name}
+                    summary={block.summary}
+                    status={block.status}
+                    detail={block.detail}
+                    t={props.t}
+                  />
+                ) : null
               ))}
               {text !== '' && <MarkdownText text={text} labels={markdownLabels} />}
               {text !== '' && (
@@ -1621,6 +1867,34 @@ function SidechatPanel(props: {
         {panel.error !== null && <div className={css.panelError}>{props.t('panel.error')}: {panel.error}</div>}
       </div>
 
+      {childPendingInteraction !== null && (
+        <div className={css.pendingBanner} role="alert">
+          <div className={css.pendingBannerText}>
+            {childPendingInteraction.kind === 'approval'
+              ? props.t('pending.approval')
+              : props.t('pending.interaction')}
+          </div>
+          <div className={css.pendingBannerActions}>
+            {childPendingInteraction.kind === 'approval' && (
+              <button
+                type="button"
+                className={css.pendingBannerBtn}
+                onClick={() => { props.store.patch({ commandOpen: 'permission' }) }}
+              >
+                {props.t('pending.switchPermission')}
+              </button>
+            )}
+            <button
+              type="button"
+              className={css.pendingBannerBtn}
+              onClick={stop}
+            >
+              {props.t('pending.stop')}
+            </button>
+          </div>
+        </div>
+      )}
+
       <div className={css.panelComposer}>
         {panel.attachment !== null && (
           <div className={css.panelAttachment}>
@@ -1664,6 +1938,8 @@ function SidechatPanel(props: {
             preset={panel.preset}
             onSelect={onPresetChange}
             t={props.t}
+            openSignal={panel.commandOpen === 'permission'}
+            onOpenConsumed={() => { props.store.patch({ commandOpen: null }) }}
           />
           <Tooltip label={activeRunning ? props.t('panel.stop') : props.t('panel.send')} side="top" delayMs={500}>
             <button
@@ -1690,6 +1966,8 @@ function SidechatPanel(props: {
       <div className={css.panelFooter}>
         <button type="button" className={css.panelDispose} onClick={dispose}>{props.t('panel.dispose')}</button>
       </div>
+      </>
+      )}
 
       {dragActive && <DropOverlay disabled={false} labels={dropOverlayLabels} />}
       {lightbox !== null && (
@@ -1714,6 +1992,9 @@ function EmbeddedSidechatPanel(props: {
   summarizeBring: (text: string) => Promise<boolean>
   askSidechat: (text: string) => Promise<boolean>
   askSidechatNew: (text: string) => Promise<boolean>
+  SessionProvider?: SideSessionProviderComponent
+  renderFactorySlot?: SideRenderFactorySlot
+  retainSession?: (childId: string) => SideSessionReference | undefined
 }) {
   // The tab seat only mounts for the current session, so the shared store's
   // current-conversation state is the right one to draw.
@@ -1727,6 +2008,9 @@ function EmbeddedSidechatPanel(props: {
       summarizeBring={props.summarizeBring}
       askSidechat={props.askSidechat}
       askSidechatNew={props.askSidechatNew}
+      SessionProvider={props.SessionProvider}
+      renderFactorySlot={props.renderFactorySlot}
+      retainSession={props.retainSession}
     />
   )
 }
@@ -1937,6 +2221,40 @@ function SettingsSection(props: { store: SidechatStore; t: (key: SidechatLocaleK
           <span className={css.settingsRowText}>
             <span className={css.settingsRowTitle}>{t('settings.panelHomeDockTitle')}</span>
             <span className={css.settingsRowDesc}>{t('settings.panelHomeDockDesc')}</span>
+          </span>
+        </label>
+      </div>
+      <div className={css.settingsRow}>
+        <span className={css.settingsRowText}>
+          <span className={css.settingsRowTitle}>{t('settings.panelRendererTitle')}</span>
+          <span className={css.settingsRowDesc}>{t('settings.panelRendererDesc')}</span>
+        </span>
+      </div>
+      <div className={css.settingsBringMode}>
+        <label className={`${css.settingsBringOption} ${prefs.panelRenderer === 'embedded' ? css.settingsBringOptionActive : ''}`}>
+          <input
+            type="radio"
+            name="dsh-side-chat-panel-renderer"
+            className={css.settingsToggle}
+            checked={prefs.panelRenderer === 'embedded'}
+            onChange={() => { toggle({ panelRenderer: 'embedded' }) }}
+          />
+          <span className={css.settingsRowText}>
+            <span className={css.settingsRowTitle}>{t('settings.panelRendererEmbeddedTitle')}</span>
+            <span className={css.settingsRowDesc}>{t('settings.panelRendererEmbeddedDesc')}</span>
+          </span>
+        </label>
+        <label className={`${css.settingsBringOption} ${prefs.panelRenderer === 'classic' ? css.settingsBringOptionActive : ''}`}>
+          <input
+            type="radio"
+            name="dsh-side-chat-panel-renderer"
+            className={css.settingsToggle}
+            checked={prefs.panelRenderer === 'classic'}
+            onChange={() => { toggle({ panelRenderer: 'classic' }) }}
+          />
+          <span className={css.settingsRowText}>
+            <span className={css.settingsRowTitle}>{t('settings.panelRendererClassicTitle')}</span>
+            <span className={css.settingsRowDesc}>{t('settings.panelRendererClassicDesc')}</span>
           </span>
         </label>
       </div>
@@ -2247,6 +2565,7 @@ export function apply(ctx: Context): void {
       defaultPrompt: typeof raw.defaultPrompt === 'string' ? raw.defaultPrompt : SUBCHAT_PREFS_DEFAULTS.defaultPrompt,
       bringMode: raw.bringMode === 'context' ? 'context' : 'draft',
       panelHome: raw.panelHome === 'floating' ? 'floating' : 'sidebar-right',
+      panelRenderer: raw.panelRenderer === 'classic' ? 'classic' : 'embedded',
       enableSideCommand: typeof raw.enableSideCommand === 'boolean' ? raw.enableSideCommand : SUBCHAT_PREFS_DEFAULTS.enableSideCommand,
       slashTarget: raw.slashTarget === 'active' ? 'active' : 'new',
       inheritParentContext: typeof raw.inheritParentContext === 'boolean' ? raw.inheritParentContext : SUBCHAT_PREFS_DEFAULTS.inheritParentContext,
@@ -2350,17 +2669,43 @@ export function apply(ctx: Context): void {
     return () => { offPending(); offList() }
   }, 'dsh-side-chat: track main question dialog')
 
+  // Track the active side chat's pending interaction (e.g., tool approval or
+  // interactive question) so the user is alerted immediately instead of seeing
+  // an indefinitely spinning side chat waiting on an invisible dialog.
+  ctx.effect(() => {
+    const syncChildPending = (): void => {
+      const childId = store.getSnapshot().panel.activeChildId
+      if (childId === null) {
+        store.setChildPendingInteraction(null)
+        return
+      }
+      store.setChildPendingInteraction(pendingInteractionFor(childId) ?? null)
+    }
+    syncChildPending()
+    const offPending = subscribePendingInteractions(syncChildPending)
+    const offStore = store.subscribe(syncChildPending)
+    return () => { offPending(); offStore() }
+  }, 'dsh-side-chat: track child pending interaction')
+
   // Safety net: once the main conversation no longer has a pending question
   // dialog, clear the tracked question so the side-panel list disappears too
   // (covers cases where the subscription misses the settlement edge).
   ctx.effect(() => {
     const timer = window.setInterval(() => {
-      if (store.getSnapshot().mainQuestion === null) return
-      const sessionId = currentSessionId()
-      if (sessionId === undefined) return
-      const interaction = pendingInteractionFor(sessionId)
-      const hasQuestion = interaction !== undefined && (interaction.kind === 'question' || interaction.kind === 'plan-review')
-      if (!hasQuestion) store.setMainQuestion(null)
+      const snap = store.getSnapshot()
+      if (snap.mainQuestion !== null) {
+        const sessionId = currentSessionId()
+        if (sessionId !== undefined) {
+          const interaction = pendingInteractionFor(sessionId)
+          const hasQuestion = interaction !== undefined && (interaction.kind === 'question' || interaction.kind === 'plan-review')
+          if (!hasQuestion) store.setMainQuestion(null)
+        }
+      }
+      if (snap.childPendingInteraction !== null) {
+        const childId = snap.panel.activeChildId
+        const interaction = childId === null ? undefined : pendingInteractionFor(childId)
+        if (interaction === undefined) store.setChildPendingInteraction(null)
+      }
     }, 1200)
     return () => { window.clearInterval(timer) }
   }, 'dsh-side-chat: clear stale question dialog')
@@ -2401,10 +2746,20 @@ export function apply(ctx: Context): void {
           priority: 'extension',
           title: () => dockT('dock.title'),
         })
+        // Retain an ordinary child session without claiming mainView.
+        const retainSession = (childId: string): SideSessionReference | undefined => {
+          if (typeof ctx.sessions.retain !== 'function') return undefined
+          return ctx.sessions.retain(childId, { source: 'sidechat-plus', facets: { conversation: true } })
+        }
+
         // Body seat: rendered for the committed tab whose type id matches `key`.
+        // Declaring a session-scoped child causes DSH's SlotRenderer to inject
+        // `SessionProvider` alongside `renderFactorySlot` without importing
+        // `@deepseek-ai/dsh-client-ui-session`.
         const disposeBody = ctx.slots.inject('sidebar.right.pane.tab', () => ctx.slots.register({
           name: 'sidebar.right.pane.tab',
           key: SIDEBAR_TAB_ID,
+          children: { 'dsh-side-chat.embedded-session': { kind: 'single', scope: 'session' } },
           inject: () => ({
             store,
             t: dockT,
@@ -2413,6 +2768,7 @@ export function apply(ctx: Context): void {
             summarizeBring,
             askSidechat,
             askSidechatNew,
+            retainSession,
           }),
         }, DockPanel))
         const launch = (): void => {

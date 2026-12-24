@@ -1,3 +1,21 @@
+# 0.8.0
+
+完成对标 Codex 侧边聊天计划的 **Phase 4A + Phase 4B**：新增官方嵌入式原生对话视图（流式输出、`@文件` 引用、完整工具卡片与内联审批）、经典视图工具调用轨迹折叠行、`afterSeq` 增量历史同步与子会话待审批阻塞提示；所有 `@deepseek-ai/dsh-*` 兼容下限维持 `>=0.3.0-rc.1` 不变，无新增 peer 依赖。
+
+- **官方嵌入式 `conversation.content` 对话视图（Phase 4B）**：
+  - 在右侧栏停靠面板（`sidebar.right.pane.tab`）声明会话子槽位，由 DSH 渲染层自动注入 `SessionProvider` 与 `renderFactorySlot`（严格遵守客户端 Bundle 纯度门禁，不直接值导入跨插件模块），并通过 `sessions.retain(childId, { source: 'sidechat-plus', facets: { conversation: true } })` 持有普通子会话引用（不占用 `mainView`、不冒充 `subagent`）。
+  - 停靠模式下默认使用原生 `conversation.content`（`variant: 'embedded'`），直接获得逐 Token 原生流式输出、完整工具调用树卡片、内联工具审批与提问卡片以及 `@文件` / `/` 原生输入区；保留顶部多侧聊切换栏、主会话问题弹框拆解答疑卡，并在底栏提供「带回最新回复 / 摘要带回最新回复」操作。
+  - 在 Host 端为新建与唤醒的侧聊 Agent 挂载 `turn/end` 归档守护（`installArchiveGuard`），确保从嵌入式原生输入框发起追问结束后仍自动归档、不泄漏回左侧主会话栏。
+  - 在「侧边聊天」设置面板新增「右侧栏侧聊对话视图」开关（`官方原生对话视图` / `经典轻量视图`）；若宿主环境不支持 `retain`、处于浮动模式或正在确认暂存选区，自动无缝回退经典视图。
+- **工具调用轨迹折叠行（Phase 4A）**：
+  - 扩展并导出 `foldTranscript`，解析 `tool/call`、`tool/result` 及 `assistant/message` 内的 `tool-call` / `tool_use` 块（按 `callId` 去重），输出带 `running` / `done` / `error` 状态、单行参数摘要与可展开详情的 `tool` 块。
+  - 经典视图新增紧凑单行 `ToolCallRow` 折叠条，清晰展示侧聊正在调用的工具与关键参数。
+- **`afterSeq` 增量同步（Phase 4A）**：
+  - `sidechat.history` 支持可选 `afterSeq` 参数，最新事件序号未变化时直接返回 `{ unchanged: true, lastSeq }`，客户端轮询遇到无变化时跳过 React 状态更新与重渲染。
+- **侧聊待审批 / 待交互阻塞提示（Phase 4A）**：
+  - 客户端订阅追踪 `activeChildId` 的 `pendingInteraction`（兼容 `uiSession.sessionStatus` 与旧版 `pendingInteractions`），检测到工具审批或交互阻塞时在输入框上方弹出提示条，支持一键打开权限切换菜单（`调整权限`）或 `停止本轮`。
+- **新增验收测试**：新增 `scripts/transcript-tools.test.ts` 与 `scripts/embedded-conversation.test.ts`（总计 9 个测试文件、38 条用例全部通过）。
+
 # 0.7.0
 
 对标 Codex 侧边聊天体验的功能大升级（Phase 1–3）：新增主会话 `/side`、`/btw` 斜杠命令、主会话上下文继承与 `reference-only` 边界声明、默认只读沙箱保护、冷主会话容错以及跨重启历史侧聊恢复与自动短标题；所有 `@deepseek-ai/dsh-*` 兼容下限维持 `>=0.3.0-rc.1` 不变。
