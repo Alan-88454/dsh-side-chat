@@ -1,3 +1,16 @@
+# 0.8.1
+
+跟进适配 DSH **0.4.0-rc.1**（同步 Cordis `~4.3.0` 与 Schemastery `~3.21.0`，经完整类型与行为审计无破坏性插件 API 变更，兼容下限维持 `>=0.3.0-rc.1`）。
+
+- **开发依赖与锁文件升至 `0.4.0-rc.1`**：23 个 `@deepseek-ai/dsh-*` 开发依赖与
+  `pnpm-lock.yaml` 对齐 `0.4.0-rc.1`（`cordis` 升至 `~4.3.0`、`schemastery` 升至
+  `~3.21.0`、`react` 保持 `^19.3.1`、`node` 保持 `^24.22.3 || >=26.13.1`）。
+- **DSH 0.4.0-rc.1 接口兼容性审计**：核查了 Cordis 4.3 关联服务分隔符（`uiSession.sessionStatus` 由 Cordis 4.3 自动兼容映射至 `uiSession:sessionStatus`，同时保持对 0.3.0 线兼容）、`ctx.on()` / `agentCtx.on()` 事件选项签名、`agents.create()` / `AgentModel` / `workspaceRegistry` 与 `dsh-web-frontend` 导出表，均完全兼容。
+- **兼容性下限不变**：`peerDependencies` 与 `dsh.plugin.json` 的 `engines.dsh`
+  维持单一开区间 `>=0.3.0-rc.1`。
+- **供应链白名单更新**：`pnpm-workspace.yaml` 的 `minimumReleaseAgeExclude`
+  补齐 `0.4.0-rc.1` 解析出的全部 68 个 `@deepseek-ai/*` 包版本（含 `cordis@4.3.0`、`schemastery@3.21.0`、`cosmokit@1.11.0` 与 `cordis-plugin-*@1.3.0`，保留旧版本条目，通过 `pnpm check:age` 校验）。
+
 # 0.8.0
 
 完成对标 Codex 侧边聊天计划的 **Phase 4A + Phase 4B**：新增官方嵌入式原生对话视图（流式输出、`@文件` 引用、完整工具卡片与内联审批）、经典视图工具调用轨迹折叠行、`afterSeq` 增量历史同步与子会话待审批阻塞提示；所有 `@deepseek-ai/dsh-*` 兼容下限维持 `>=0.3.0-rc.1` 不变，无新增 peer 依赖。
