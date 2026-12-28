@@ -15,8 +15,8 @@ jobs:
   publish:
     name: Build and publish
     runs-on: ubuntu-latest
-    # Never publish from a fork.
-    if: github.repository_owner == 'heartmove'
+    # Only publish from the owner's repository.
+    if: github.repository_owner == 'Alan-88454'
 
     steps:
       - name: Checkout
@@ -88,7 +88,8 @@ jobs:
             console.log('publishing ' + version + ' under dist-tag \'' + tag + '\'');
           "
 
-      - name: Publish to npm
-        run: pnpm publish --no-git-checks --access public --provenance --tag "${{ steps.disttag.outputs.tag }}"
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+      - name: Upgrade npm CLI for OIDC Trusted Publishing
+        run: npm install -g npm@latest
+
+      - name: Publish to npm (OIDC Trusted Publishing)
+        run: npm publish --access public --tag "${{ steps.disttag.outputs.tag }}"
