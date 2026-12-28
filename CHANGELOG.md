@@ -1,3 +1,7 @@
+# 0.8.2
+
+切换至作用域 npm 包 `@alan_88454/dsh-side-chat-plus`，并启用 GitHub Actions OIDC Trusted Publishing 自动发布流水线（兼容下限与 DSH `0.4.0-rc.1` 适配内容同 `0.8.1`）。
+
 # 0.8.1
 
 跟进适配 DSH **0.4.0-rc.1**（同步 Cordis `~4.3.0` 与 Schemastery `~3.21.0`，经完整类型与行为审计无破坏性插件 API 变更，兼容下限维持 `>=0.3.0-rc.1`）。
