@@ -1,6 +1,6 @@
 # dsh-side-chat — 侧边聊天 (Side chat)
 
-> **Note:** This repository is a fork of [heartmove/dsh-side-chat](https://github.com/heartmove/dsh-side-chat) by the original author **heartmove**, maintained to support newer DSH releases (`0.3.0-rc.1+`).
+> **Note:** Because the original repository [heartmove/dsh-side-chat](https://github.com/heartmove/dsh-side-chat) has not been actively maintained for an extended period, this project is now an **unofficial continuation** maintained independently under [@alan_88454/dsh-side-chat-plus](https://www.npmjs.com/package/@alan_88454/dsh-side-chat-plus). It is not affiliated with and assumes no responsibility for the original author's version.
 
 Targets DSH **0.3.0-rc.1 and newer** (verified against **0.4.0-rc.1**). See [compatibility changes](CHANGELOG.md).
 
@@ -157,14 +157,12 @@ declarations, then bundles the host (`lib/index.js`) and client
   script, and packs the tarball (uploaded as an artifact) on Node 24.
 - **[`publish.yml`](.github/workflows/publish.yml)** fires when a `v*` tag is
   pushed: it builds and publishes the package to **npm** as
-  [`dsh-side-chat-plus`](https://www.npmjs.com/package/dsh-side-chat-plus),
-  authenticated with the `NPM_TOKEN` repository secret.
+  [`@alan_88454/dsh-side-chat-plus`](https://www.npmjs.com/package/@alan_88454/dsh-side-chat-plus)
+  using **npm OIDC Trusted Publishing** (with automatic provenance, no `NPM_TOKEN` secret required).
 
-The package name is `dsh-side-chat-plus` (the plain `dsh-side-chat` name on npm
-belongs to a different maintainer, so the release is published under the
-`-plus` name).
+The package name is `@alan_88454/dsh-side-chat-plus` (published independently as an unofficial continuation of `heartmove/dsh-side-chat`).
 
-> **Registry dependencies.** Local and CI builds use exact DSH `0.3.0-rc.4` development dependencies and the checked-in lockfile. No local harness checkout or CI-only overrides are required.
+> **Registry dependencies.** Local and CI builds use exact DSH `0.4.0-rc.1` development dependencies and the checked-in lockfile. No local harness checkout or CI-only overrides are required.
 
 ## Deploy
 
@@ -204,7 +202,7 @@ Restart `dsh web`, then hard-refresh the page (Ctrl/Cmd+Shift+R).
 ### Install from GitHub
 
 ```bash
-npx -p @deepseek-ai/dsh dsh plugin --profile web add github:heartmove/dsh-side-chat-plus
+npx -p @deepseek-ai/dsh dsh plugin --profile web add github:Alan-88454/dsh-side-chat
 ```
 
 `dsh plugin` forwards to pnpm inside `~/.dsh/profiles/web/`, then reconciles the
@@ -219,12 +217,12 @@ the exact package key pnpm printed into the profile's `pnpm-workspace.yaml`
 
 ```yaml
 allowBuilds:
-  dsh-side-chat-plus: true
+  "@alan_88454/dsh-side-chat-plus": true
 ```
 
 then re-run the `add`. That allowance means "run this package's code on my
 machine at install time" — only allow packages whose source you trust, and pin a
-commit (`github:heartmove/dsh-side-chat-plus#<sha>`) so a later push cannot
+commit (`github:Alan-88454/dsh-side-chat#<sha>`) so a later push cannot
 silently change what runs.
 
 Restart `dsh web`, then hard-refresh the page (Ctrl/Cmd+Shift+R).

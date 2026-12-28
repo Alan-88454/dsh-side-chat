@@ -1,6 +1,6 @@
 # dsh-side-chat — 侧边聊天（Side chat）
 
-> **说明：** 本项目是基于原作者 **heartmove** 的开源项目 [heartmove/dsh-side-chat](https://github.com/heartmove/dsh-side-chat) 创建的分支（Fork），在此基础上跟进适配新版 DSH（`0.3.0-rc.1+`）。
+> **说明：** 由于原仓库 [heartmove/dsh-side-chat](https://github.com/heartmove/dsh-side-chat) 已长时间停止更新维护，本项目现作为基于 `heartmove/dsh-side-chat` 的**非官方延续版本**独立维护与演进（npm 包名为 [`@alan_88454/dsh-side-chat-plus`](https://www.npmjs.com/package/@alan_88454/dsh-side-chat-plus)），与原作者版本无关，亦不对原作者版本负责。
 
 当前适配 DSH **0.3.0-rc.1 及之后的版本**（已在 **0.4.0-rc.1** 上验证），详见[兼容性变更](CHANGELOG.md)。
 
@@ -112,13 +112,12 @@ pnpm build
 
 - **[`ci.yml`](.github/workflows/ci.yml)**：每次 push 到 `main` 及 pull request 时触发——
   安装依赖、类型检查、构建、运行测试脚本，并在 Node 24 下打包 tarball（作为 artifact 上传）。
-- **[`publish.yml`](.github/workflows/publish.yml)**：推送 `v*` 标签时触发——构建并把包发布到
-  **npm**，即 [`dsh-side-chat-plus`](https://www.npmjs.com/package/dsh-side-chat-plus)，
-  用仓库的 `NPM_TOKEN` secret 鉴权。
+- **[`publish.yml`](.github/workflows/publish.yml)**：推送 `v*` 标签时触发——构建并通过
+  **npm OIDC Trusted Publishing** 自动把包发布到 **npm**（[`@alan_88454/dsh-side-chat-plus`](https://www.npmjs.com/package/@alan_88454/dsh-side-chat-plus)），自动签发构建来源证明（Provenance），无需配置 `NPM_TOKEN`。
 
-包名为 `dsh-side-chat-plus`（npm 上的裸名 `dsh-side-chat` 属于另一维护者，因此发布以 `-plus` 命名）。
+包名为 `@alan_88454/dsh-side-chat-plus`（作为 `heartmove/dsh-side-chat` 的非官方延续版本独立发布）。
 
-> **registry 依赖说明。** 本地和 CI 使用精确的 DSH `0.3.0-rc.4` 开发依赖和同一份锁文件，无需本地 harness checkout 或 CI 专用 overrides。
+> **registry 依赖说明。** 本地和 CI 使用精确的 DSH `0.4.0-rc.1` 开发依赖和同一份锁文件，无需本地 harness checkout 或 CI 专用 overrides。
 
 ## 部署
 
@@ -154,7 +153,7 @@ npx -p @deepseek-ai/dsh dsh plugin --profile web add @alan_88454/dsh-side-chat-p
 ### 从 GitHub 安装
 
 ```bash
-npx -p @deepseek-ai/dsh dsh plugin --profile web add github:heartmove/dsh-side-chat-plus
+npx -p @deepseek-ai/dsh dsh plugin --profile web add github:Alan-88454/dsh-side-chat
 ```
 
 `dsh plugin` 会把命令转发到 `~/.dsh/profiles/web/` 下的 pnpm，然后把 bundle
@@ -168,12 +167,12 @@ pnpm ≥ 10 在把 git 依赖加入白名单之前，会拒绝运行它的 `prep
 
 ```yaml
 allowBuilds:
-  dsh-side-chat-plus: true
+  "@alan_88454/dsh-side-chat-plus": true
 ```
 
 然后重新执行 `add`。这个白名单意味着「允许该包的代码在安装时于本机运行」——
 只放行你信任其源码的包，并固定到某个 commit
-（`github:heartmove/dsh-side-chat-plus#<sha>`），这样之后的推送无法悄悄改变实际运行的代码。
+（`github:Alan-88454/dsh-side-chat#<sha>`），这样之后的推送无法悄悄改变实际运行的代码。
 
 重启 `dsh web`，然后在浏览器中强制刷新页面（Ctrl/Cmd+Shift+R）。
 
