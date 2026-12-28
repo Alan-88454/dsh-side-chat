@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
   id-token: write
 
 jobs:
@@ -93,3 +93,46 @@ jobs:
 
       - name: Publish to npm (OIDC Trusted Publishing)
         run: npm publish --access public --tag "${{ steps.disttag.outputs.tag }}"
+
+      - name: Create GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.ref_name }}
+          VERSION: ${{ steps.version.outputs.version }}
+          DIST_TAG: ${{ steps.disttag.outputs.tag }}
+        run: |
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "GitHub Release $TAG already exists; skipping."
+            exit 0
+          fi
+
+          TARBALL=$(pnpm pack | tail -n 1 | tr -d '\r')
+
+          node -e '
+            const fs = require("fs");
+            const ver = process.env.VERSION;
+            const changelog = fs.readFileSync("CHANGELOG.md", "utf8").replace(/\r\n/g, "\n");
+            const escaped = ver.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+            const re = new RegExp(`^#\\s+${escaped}\\s*\\n([\\s\\S]*?)(?=^#\\s+|$)`, "m");
+            const m = changelog.match(re);
+            if (m && m[1].trim()) {
+              const notes = m[1].trim() + `\n\nnpm 包：\`@alan_88454/dsh-side-chat-plus@${ver}\`\n`;
+              fs.writeFileSync("/tmp/release-notes.md", notes, "utf8");
+            }
+          '
+
+          RELEASE_ARGS=("$TAG" "$TARBALL" "--title" "$TAG")
+          if [ -s /tmp/release-notes.md ]; then
+            RELEASE_ARGS+=("--notes-file" "/tmp/release-notes.md")
+          else
+            RELEASE_ARGS+=("--generate-notes")
+          fi
+          if [ "$DIST_TAG" = "latest" ]; then
+            RELEASE_ARGS+=("--latest")
+          else
+            RELEASE_ARGS+=("--prerelease")
+          fi
+
+          gh release create "${RELEASE_ARGS[@]}"

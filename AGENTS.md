@@ -211,7 +211,7 @@ pnpm build          # 末尾依次跑 check-seed-exports 与 check-dsh-compat
   ```
 
 - 版本真源是 **tag 名**：CI 从 tag 剥掉 `v` 写回 `package.json` 与 `dsh.plugin.json`，
-  然后 `pnpm publish --provenance`。所以 tag 与 `package.json` 不一致时以 tag 为准；
+  通过 npm OIDC Trusted Publishing 发布 `@alan_88454/dsh-side-chat-plus`，随后自动打包 `.tgz`、提取 `CHANGELOG.md` 对应章节并创建 GitHub Release（预发布自动标记 `--prerelease`，正式版自动设为 `--latest`）。所以 tag 与 `package.json` 不一致时以 tag 为准；
   `package.json` 里的 version 只在 `workflow_dispatch` 时兜底。tag 命名必须是 `vX.Y.Z`
   （预发布写 `vX.Y.Z-rc.1` 这类）。
 - dist-tag 自动决定：版本里带预发布后缀 → 用该后缀首段（`0.5.1-rc.1` → `rc`）；
