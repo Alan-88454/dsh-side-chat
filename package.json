@@ -1,16 +1,19 @@
 {
-  "name": "dsh-side-chat-plus",
+  "name": "@alan_88454/dsh-side-chat-plus",
   "version": "0.8.1",
   "description": "侧边聊天 Plus (Side chat Plus) — DSH web plugin: select text in a conversation and ask it in a per-session side chat (hidden ordinary session, own right-side panel, inherits model/effort/permissions, lookup toggle).",
   "private": false,
+  "publishConfig": {
+    "access": "public"
+  },
   "type": "module",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/heartmove/dsh-side-chat.git"
+    "url": "git+https://github.com/Alan-88454/dsh-side-chat.git"
   },
-  "homepage": "https://github.com/heartmove/dsh-side-chat#readme",
+  "homepage": "https://github.com/Alan-88454/dsh-side-chat#readme",
   "bugs": {
-    "url": "https://github.com/heartmove/dsh-side-chat/issues"
+    "url": "https://github.com/Alan-88454/dsh-side-chat/issues"
   },
   "keywords": [
     "dsh",

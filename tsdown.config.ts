@@ -5,7 +5,7 @@
  * install channel. Both client bundles compile from the same src/client/index.tsx
  * with only the registered id and output file name differing:
  *
- * - `lib/client.js` registers with the package-name id `dsh-side-chat-plus`
+ * - `lib/client.js` registers with the package-name id `@alan_88454/dsh-side-chat-plus`
  *   (client-modules compose keys on the package name),
  * - `lib/client-registry.js` registers with the manifest id
  *   `dsh-external/dsh-side-chat-plus` (dsh.plugin.json `client.main`).
@@ -189,7 +189,7 @@ export default [
     clean: false,
   },
   // Official profile channel: bundle id = package name.
-  clientBundle('dsh-side-chat-plus', 'client.js'),
+  clientBundle('@alan_88454/dsh-side-chat-plus', 'client.js'),
   // Plugin-registry channel: bundle id = manifest id.
   clientBundle('dsh-external/dsh-side-chat-plus', 'client-registry.js'),
 ] satisfies UserConfig[]

@@ -5,4 +5,4 @@
 # node_modules (where pnpm installs the checkout / git dependency).
 - insert:
     - id: dsh-side-chat-plus
-      name: dsh-side-chat-plus
+      name: "@alan_88454/dsh-side-chat-plus"

@@ -54,7 +54,7 @@ jobs:
         with:
           name: dsh-side-chat-plus-${{ matrix.node-version }}
           path: |
-            dsh-side-chat-plus-*.tgz
+            *dsh-side-chat-plus-*.tgz
             lib/
           if-no-files-found: ignore
 

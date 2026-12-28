@@ -133,17 +133,17 @@ DSH web 从当前 profile 加载外部插件。本包是一个 **bundle**：它�
 > 要求浏览器会话 cookie，而本插件的路由服务于同一个已认证页面，不会重复校验。
 > 对外暴露前请保持 loopback，或置于带认证的反向代理之后。
 
-> **推荐：从 npm 安装。** 本包已发布到 [npm](https://www.npmjs.com/package/dsh-side-chat-plus)，
-> 名为 `dsh-side-chat-plus`，因此 `dsh plugin add` 无需源码 checkout——tarball 自带预构建的
+> **推荐：从 npm 安装。** 本包已发布到 [npm](https://www.npmjs.com/package/@alan_88454/dsh-side-chat-plus)，
+> 名为 `@alan_88454/dsh-side-chat-plus`，因此 `dsh plugin add` 无需源码 checkout——tarball 自带预构建的
 > `lib/`，安装即激活。
 
 ### 从 npm 安装
 
-构建好的包已发布到 npm，名为 [`dsh-side-chat-plus`](https://www.npmjs.com/package/dsh-side-chat-plus)。
+构建好的包已发布到 npm，名为 [`@alan_88454/dsh-side-chat-plus`](https://www.npmjs.com/package/@alan_88454/dsh-side-chat-plus)。
 从 registry 安装时，tarball 自带预构建的 `lib/`（以及 `cordis.patch.yml`、`dsh.plugin.json`），无需源码构建：
 
 ```bash
-npx -p @deepseek-ai/dsh dsh plugin --profile web add dsh-side-chat-plus
+npx -p @deepseek-ai/dsh dsh plugin --profile web add @alan_88454/dsh-side-chat-plus
 ```
 
 `dsh plugin` 会把 bundle 对账进该 profile 的 `dsh.profile.bundles` 层列表；预构建的 `lib/`

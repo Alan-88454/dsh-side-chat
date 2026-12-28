@@ -183,16 +183,16 @@ activate it in one step.
 > loopback, or behind a reverse proxy that authenticates, before exposing it.
 
 > **Recommended: install from npm.** The package is published to
-> [npm](https://www.npmjs.com/package/dsh-side-chat-plus) as
-> `dsh-side-chat-plus`, so `dsh plugin add` needs no source checkout — the
+> [npm](https://www.npmjs.com/package/@alan_88454/dsh-side-chat-plus) as
+> `@alan_88454/dsh-side-chat-plus`, so `dsh plugin add` needs no source checkout — the
 > tarball ships the prebuilt `lib/` and is activated in one go.
 
 ### Install from npm
 
-The built package is published to npm as [`dsh-side-chat-plus`](https://www.npmjs.com/package/dsh-side-chat-plus). Installed from the registry, the tarball ships the prebuilt `lib/` (plus `cordis.patch.yml` and `dsh.plugin.json`), so no source build is needed:
+The built package is published to npm as [`@alan_88454/dsh-side-chat-plus`](https://www.npmjs.com/package/@alan_88454/dsh-side-chat-plus). Installed from the registry, the tarball ships the prebuilt `lib/` (plus `cordis.patch.yml` and `dsh.plugin.json`), so no source build is needed:
 
 ```bash
-npx -p @deepseek-ai/dsh dsh plugin --profile web add dsh-side-chat-plus
+npx -p @deepseek-ai/dsh dsh plugin --profile web add @alan_88454/dsh-side-chat-plus
 ```
 
 `dsh plugin` reconciles the bundle into the profile's `dsh.profile.bundles`
