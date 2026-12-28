@@ -27,12 +27,37 @@ interface Harness {
   call: (method: string, payload?: unknown) => Promise<{ status?: number; body: any }>
   log: string[]
   settle: (childId: string) => Promise<void>
+  archived: Set<string>
+  createCalls: any[]
+  runPreStep: (childId: string) => Promise<any>
+  emitAgentStatus: (childId: string, status: 'running' | 'idle') => Promise<void>
+  disposePlugin: () => Promise<void>
 }
 
-function mount(options: { failUnarchive?: boolean } = {}): Harness {
+function mount(options: {
+  failUnarchive?: boolean
+  nativeSideOrigin?: boolean
+  rejectSideOrigin?: boolean
+} = {}): Harness {
   const log: string[] = []
   const idle = new Map<string, Array<() => void>>()
   const agents = new Map<string, any>()
+  const archived = new Set<string>()
+  const createCalls: any[] = []
+  const effectCleanups: Array<() => void> = []
+  const preStepListeners: Array<(payload: any, next: () => Promise<any>) => Promise<any>> = [
+    // Simulate DSH's global ArchivedSessionGate registered before plugin setup.
+    async (payload, next) => {
+      const id = payload?.agent?.id
+      if (typeof id === 'string' && archived.has(id)) {
+        log.push(`gate:reject:${id}`)
+        return { kind: 'reject' }
+      }
+      log.push(`gate:allow:${id}`)
+      return next()
+    },
+  ]
+  const statusListeners = new Map<string, Array<(payload: any) => void>>()
   let route: any
 
   agents.set('parent-1', {
@@ -58,37 +83,61 @@ function mount(options: { failUnarchive?: boolean } = {}): Harness {
     inject: () => {},
     effect: (callback: () => unknown, label?: string) => {
       if (label?.includes('re-archive')) return undefined
-      callback()
+      const cleanup = callback()
+      if (typeof cleanup === 'function') effectCleanups.push(cleanup as () => void)
       return undefined
     },
     agents: {
       get: (id: string) => agents.get(id),
-      create: async (options: any) => {
+      create: async (createOpts: any) => {
+        createCalls.push(createOpts)
+        if (options.rejectSideOrigin === true && createOpts.meta?.origin === 'side') {
+          throw new Error('Invalid session header origin: side')
+        }
+        const header = options.nativeSideOrigin === true && createOpts.meta?.origin === 'side'
+          ? { ...createOpts.meta }
+          : undefined
         const agent = {
-          id: options.sessionId,
+          id: createOpts.sessionId,
           status: 'idle',
-          options: options.agentOptions,
-          session: { id: options.sessionId },
+          options: createOpts.agentOptions,
+          session: header === undefined ? { id: createOpts.sessionId } : { id: createOpts.sessionId, header },
           ctx: {},
-          followup: () => { log.push(`followup:${options.sessionId}`) },
+          followup: () => { log.push(`followup:${createOpts.sessionId}`) },
           inject: vi.fn(),
           cancel: vi.fn(),
           whenIdle: () => new Promise<void>((resolve) => {
-            const queue = idle.get(options.sessionId) ?? []
+            const queue = idle.get(createOpts.sessionId) ?? []
             queue.push(resolve)
-            idle.set(options.sessionId, queue)
+            idle.set(createOpts.sessionId, queue)
           }),
         }
-        agents.set(options.sessionId, agent)
-        options.setup?.({ on: () => {} })
-        return { agent, dispose: async () => { log.push(`dispose:${options.sessionId}`) } }
+        agents.set(createOpts.sessionId, agent)
+        createOpts.setup?.({
+          on: (event: string, listener: any, opts?: { prepend?: boolean }) => {
+            if (event === 'agent/pre-step') {
+              if (opts?.prepend) preStepListeners.unshift(listener)
+              else preStepListeners.push(listener)
+            } else if (event === 'agent/status') {
+              const list = statusListeners.get(createOpts.sessionId) ?? []
+              list.push(listener)
+              statusListeners.set(createOpts.sessionId, list)
+            }
+          },
+        })
+        return { agent, dispose: async () => { log.push(`dispose:${createOpts.sessionId}`) } }
       },
     },
     workspaceRegistry: {
-      archiveSession: async (id: string) => { log.push(`archive:${id}`) },
+      archivedSessionIds: archived,
+      archiveSession: async (id: string) => {
+        archived.add(id)
+        log.push(`archive:${id}`)
+      },
       unarchiveSession: async (id: string) => {
         log.push(`unarchive:${id}`)
         if (options.failUnarchive === true) throw new Error('registry unavailable')
+        archived.delete(id)
       },
     },
     permissionPresets: { current: () => 'workspace-write', set: () => {} },
@@ -100,14 +149,42 @@ function mount(options: { failUnarchive?: boolean } = {}): Harness {
 
   apply(ctx)
 
+  const flush = async () => {
+    await new Promise((resolve) => setImmediate(resolve))
+    await new Promise((resolve) => setImmediate(resolve))
+  }
+
   const settle = async (childId: string) => {
     const queue = idle.get(childId) ?? []
     const next = queue.shift()
     idle.set(childId, queue)
     next?.()
     // Let the settle continuation and the queued registry write run.
-    await new Promise((resolve) => setImmediate(resolve))
-    await new Promise((resolve) => setImmediate(resolve))
+    await flush()
+  }
+
+  const runPreStep = async (childId: string) => {
+    const agent = agents.get(childId)
+    const dispatch = (index: number): Promise<any> => {
+      const fn = preStepListeners[index]
+      if (!fn) return Promise.resolve({ kind: 'proceed' })
+      return fn({ agent }, () => dispatch(index + 1))
+    }
+    return dispatch(0)
+  }
+
+  const emitAgentStatus = async (childId: string, status: 'running' | 'idle') => {
+    const agent = agents.get(childId)
+    if (agent) agent.status = status
+    for (const listener of statusListeners.get(childId) ?? []) {
+      listener({ status })
+    }
+    await flush()
+  }
+
+  const disposePlugin = async () => {
+    for (const cleanup of effectCleanups) cleanup()
+    await flush()
   }
 
   const call = async (method: string, payload: unknown = {}) => {
@@ -124,7 +201,7 @@ function mount(options: { failUnarchive?: boolean } = {}): Harness {
     return { status, body }
   }
 
-  return { call, log, settle }
+  return { call, log, settle, archived, createCalls, runPreStep, emitAgentStatus, disposePlugin }
 }
 
 test('the first prompt is delivered only after the session is unarchived, and re-archived at settle', async () => {
@@ -192,4 +269,89 @@ test('a failed restore refuses the delivery instead of opening a turn the gate w
 
   expect(started.status).not.toBe(200)
   expect(h.log.some((entry) => entry.startsWith('followup:'))).toBe(false)
+})
+
+test('embedded native turn 2 unarchives before ArchivedSessionGate via prepended agent/pre-step and re-archives on idle', async () => {
+  const h = mount()
+  const started = await h.call('sidechat.start', {
+    parentSessionId: 'parent-1',
+    content: [{ type: 'text', text: 'turn 1' }],
+  })
+  expect(started.status).toBe(200)
+  const childId = started.body.value.childId
+  await h.settle(childId)
+  expect(h.archived.has(childId)).toBe(true)
+
+  // Turn 2 submitted directly via official SessionController.prompt (bypasses sidechat.followup).
+  const gateResult = await h.runPreStep(childId)
+  expect(gateResult).toEqual({ kind: 'proceed' })
+  expect(h.archived.has(childId)).toBe(false)
+  expect(h.log.slice(-2)).toEqual([`unarchive:${childId}`, `gate:allow:${childId}`])
+
+  // While still running, an intermediate status does not re-archive; idle restores archive.
+  await h.emitAgentStatus(childId, 'running')
+  expect(h.archived.has(childId)).toBe(false)
+  await h.emitAgentStatus(childId, 'idle')
+  expect(h.archived.has(childId)).toBe(true)
+})
+
+test('native origin: side sessions pass meta.origin=side and never archive across turns or plugin dispose', async () => {
+  const h = mount({ nativeSideOrigin: true })
+  const started = await h.call('sidechat.start', {
+    parentSessionId: 'parent-1',
+    content: [{ type: 'text', text: 'native side turn 1' }],
+  })
+  expect(started.status).toBe(200)
+  const childId = started.body.value.childId
+  expect(h.createCalls[0]?.meta?.origin).toBe('side')
+
+  // No unarchive/archive churn on turn 1, settle, embedded turn 2, or plugin dispose.
+  await h.settle(childId)
+  const gateResult = await h.runPreStep(childId)
+  expect(gateResult).toEqual({ kind: 'proceed' })
+  await h.emitAgentStatus(childId, 'idle')
+  await h.disposePlugin()
+
+  expect(h.log.some((entry) => entry.startsWith('archive:'))).toBe(false)
+  expect(h.log.some((entry) => entry.startsWith('unarchive:'))).toBe(false)
+  expect(h.archived.has(childId)).toBe(false)
+})
+
+test('older runtimes rejecting meta.origin=side automatically fall back to legacy archive-gated sessions', async () => {
+  const h = mount({ rejectSideOrigin: true })
+  const started = await h.call('sidechat.start', {
+    parentSessionId: 'parent-1',
+    content: [{ type: 'text', text: 'legacy runtime' }],
+  })
+  expect(started.status).toBe(200)
+  const childId = started.body.value.childId
+  // First attempt tried origin:'side', second attempt retried without origin.
+  expect(h.createCalls).toHaveLength(2)
+  expect(h.createCalls[0]?.meta?.origin).toBe('side')
+  expect(h.createCalls[1]?.meta?.origin).toBeUndefined()
+
+  await h.settle(childId)
+  expect(h.archived.has(childId)).toBe(true)
+  const gateResult = await h.runPreStep(childId)
+  expect(gateResult).toEqual({ kind: 'proceed' })
+})
+
+test('rapid embedded turn 3 while turn 2 is still running stays unarchived until final idle', async () => {
+  const h = mount()
+  const started = await h.call('sidechat.start', {
+    parentSessionId: 'parent-1',
+    content: [{ type: 'text', text: 'turn 1' }],
+  })
+  const childId = started.body.value.childId
+  await h.settle(childId)
+
+  // Turn 2 starts and is running; turn 3 enters pre-step before turn 2 reaches idle.
+  await h.emitAgentStatus(childId, 'running')
+  expect(await h.runPreStep(childId)).toEqual({ kind: 'proceed' })
+  expect(h.archived.has(childId)).toBe(false)
+  expect(await h.runPreStep(childId)).toEqual({ kind: 'proceed' })
+  expect(h.archived.has(childId)).toBe(false)
+
+  await h.emitAgentStatus(childId, 'idle')
+  expect(h.archived.has(childId)).toBe(true)
 })

@@ -41,7 +41,7 @@ export interface SideWebServer {
 export interface SideSessionHeader {
   cwd?: string
   parentSession?: string
-  origin?: 'subagent'
+  origin?: 'subagent' | 'side' | 'rewind'
   delegationDepth?: number
 }
 
@@ -77,7 +77,7 @@ export interface SideSessionSummary {
   id: string
   displayTitle: string
   cwd?: string
-  origin?: 'subagent'
+  origin?: 'subagent' | 'side' | 'rewind'
   parentId?: string
   running: boolean
 }
@@ -252,7 +252,15 @@ export interface SideCreateAgentOptions {
     cwd?: string
     parentSession?: string
     agentPreset?: string
+    origin?: 'side'
   }
+  agentOptions?: SideAgentOptions
+  setup?: (agentCtx: Context) => void | Promise<void>
+}
+
+/** `ctx.agents.resume` options (mirror of ResumeAgentOptions, DSH 0.4.0+). */
+export interface SideResumeAgentOptions {
+  resumeSessionId: string
   agentOptions?: SideAgentOptions
   setup?: (agentCtx: Context) => void | Promise<void>
 }
@@ -261,6 +269,7 @@ export interface SideCreateAgentOptions {
 export interface SideAgentsService {
   get(id: string): SideAgent | undefined
   create(options: SideCreateAgentOptions): Promise<SideAgentHandle>
+  resume?(options: SideResumeAgentOptions): Promise<SideAgentHandle>
 }
 
 /** Live provider / model / reasoning-effort selection for one agent. */
@@ -300,6 +309,8 @@ export type SideInstallModelSwitchNotice = (agentCtx: Context) => () => void
  * through the registry's serialized operation queue.
  */
 export interface SideWorkspaceRegistry {
+  /** Currently archived session ids (array or set depending on DSH build). */
+  readonly archivedSessionIds?: readonly string[] | ReadonlySet<string>
   archiveSession(sessionId: string): Promise<void>
   /**
    * Restore one archived session. The plugin lifts the archive for exactly as

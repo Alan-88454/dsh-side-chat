@@ -10,10 +10,11 @@ test('panelRenderer defaults to embedded', () => {
   expect(SUBCHAT_PREFS_DEFAULTS.panelRenderer).toBe('embedded')
 })
 
-test('installArchiveGuard re-archives side chat when turn/end fires from embedded composer outside sidechat.followup', async () => {
+test('installArchiveGuard unarchives on agent/pre-step and re-archives on agent/status idle for legacy (non-native) embedded side chats', async () => {
   process.env.DSH_HOME = mkdtempSync(join(tmpdir(), 'dsh-side-chat-emb-'))
   let route: any
-  const agentListeners = new Map<string, Array<() => void>>()
+  const agentListeners = new Map<string, Array<(...args: any[]) => any>>()
+  const preStepOptions: Array<unknown> = []
   let resolveIdle!: () => void
   const archiveSession = vi.fn(async () => {})
   const unarchiveSession = vi.fn(async () => {})
@@ -56,11 +57,16 @@ test('installArchiveGuard re-archives side chat when turn/end fires from embedde
     agents: {
       get: (id: string) => (id === 'parent-1' ? parentAgent : undefined),
       create: vi.fn(async (opts: any) => {
+        // Simulate an older DSH runtime that does not accept origin: 'side'
+        if (opts.meta?.origin === 'side') {
+          throw new Error('unsupported origin: side')
+        }
         const agentCtx: any = {
-          on: (event: string, fn: () => void) => {
+          on: (event: string, fn: (...args: any[]) => any, options?: unknown) => {
             const list = agentListeners.get(event) ?? []
             list.push(fn)
             agentListeners.set(event, list)
+            if (event === 'agent/pre-step') preStepOptions.push(options)
             return () => {}
           },
           get: () => undefined,
@@ -122,11 +128,19 @@ test('installArchiveGuard re-archives side chat when turn/end fires from embedde
   expect(started.ok).toBe(true)
   const childId: string = started.value.childId
 
-  // While the initial turn is still running (pendingTurns === 1), firing turn/end
-  // must NOT prematurely archive the session.
-  const turnEndHandlers = agentListeners.get('turn/end') ?? []
-  expect(turnEndHandlers.length).toBeGreaterThan(0)
-  for (const fn of turnEndHandlers) fn()
+  // Pre-step guard must register with { prepend: true } so it runs before ArchivedSessionGate.
+  const preStepHandlers = agentListeners.get('agent/pre-step') ?? []
+  expect(preStepHandlers.length).toBeGreaterThan(0)
+  expect(preStepOptions[0]).toEqual({ prepend: true })
+
+  // While the initial turn is still running (pendingTurns === 1), firing agent/status
+  // idle or session/event turn/end must NOT prematurely archive the session.
+  const statusHandlers = agentListeners.get('agent/status') ?? []
+  const sessionEventHandlers = agentListeners.get('session/event') ?? []
+  expect(statusHandlers.length).toBeGreaterThan(0)
+  expect(sessionEventHandlers.length).toBeGreaterThan(0)
+  for (const fn of statusHandlers) fn('idle')
+  for (const fn of sessionEventHandlers) fn({ id: childId }, { type: 'turn/end' })
   await Promise.resolve()
   expect(archiveSession).not.toHaveBeenCalled()
 
@@ -136,9 +150,16 @@ test('installArchiveGuard re-archives side chat when turn/end fires from embedde
   expect(archiveSession).toHaveBeenCalledTimes(1)
   expect(archiveSession).toHaveBeenLastCalledWith(childId)
 
-  // Now simulate a follow-up sent directly from the official embedded composer
-  // (pendingTurns === 0): when turn/end fires, the guard re-archives immediately.
-  for (const fn of turnEndHandlers) fn()
+  // Simulate turn 2 submitted directly from the official embedded composer:
+  // 1) agent/pre-step unarchives before passing through to next()
+  const unarchiveCallsBefore = unarchiveSession.mock.calls.length
+  const next = vi.fn(async () => ({ kind: 'continue' }))
+  await preStepHandlers[0]({ agent: { id: childId } }, next)
+  expect(unarchiveSession.mock.calls.length).toBe(unarchiveCallsBefore + 1)
+  expect(next).toHaveBeenCalledTimes(1)
+
+  // 2) when agent/status transitions to idle (pendingTurns === 0), the guard re-archives.
+  for (const fn of statusHandlers) fn('idle')
   await new Promise((r) => setTimeout(r, 10))
   expect(archiveSession).toHaveBeenCalledTimes(2)
   expect(archiveSession).toHaveBeenLastCalledWith(childId)

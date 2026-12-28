@@ -1,3 +1,12 @@
+# 0.8.3
+
+修复 DSH `0.4.0-rc.1` 右侧停靠原生对话视图（`panelRenderer: 'embedded'`）中，第 2 轮及后续追问被 `ArchivedSessionGate` 拦截导致空回复的问题（兼容下限维持 `>=0.3.0-rc.1`）。
+
+- **主路径采用原生 `origin: 'side'`**：新建侧聊优先以 `meta.origin = 'side'` 创建，由 DSH 原生从主会话列表与全局搜索隐藏并随父会话级联删除，全程不再归档；若运行在不支持 `origin: 'side'` 的旧版宿主上则自动回退为普通会话。
+- **兜底修复 `installArchiveGuard`**：为历史侧聊与降级环境注册 `{ prepend: true }` 的 `agent/pre-step` 拦截器，在 `ArchivedSessionGate` 之前解归档；移除无效的 `turn/end` 监听，改用 `agent/status`（`idle`）与 `session/event`（`turn/end`）在真正空闲时重新归档。
+- **冷侧聊唤醒优化**：`wakeColdChild` 在宿主提供 `ctx.agents.resume` 时优先使用 `resume` 唤醒，否则回退 `ctx.agents.create`。
+- **回归测试补全**：更新并新增 5 条测试用例覆盖原生 `origin: 'side'`、嵌入式第 2/3 轮 `pre-step` 解归档及旧版宿主回退路径（共 9 个测试文件、42 条用例通过）。
+
 # 0.8.2
 
 切换至作用域 npm 包 `@alan_88454/dsh-side-chat-plus`，并启用 GitHub Actions OIDC Trusted Publishing 自动发布流水线（兼容下限与 DSH `0.4.0-rc.1` 适配内容同 `0.8.1`）。

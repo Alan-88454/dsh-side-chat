@@ -1,17 +1,20 @@
 /**
- * dsh-side-chat host half: the /sidechat JSON API. Every side chat is an
- * ORDINARY session (no `origin: 'subagent'`) whose `meta.parentSession` points
- * at the conversation that launched it, kept archived so it appears in neither
- * the main session list nor the subagent catalog, and driven directly through
- * the live agent (followup). Model / reasoning-effort / permission are
- * inherited from the launching conversation at creation and adjustable later.
+ * dsh-side-chat host half: the /sidechat JSON API. Every side chat is scoped to
+ * the conversation that launched it (`meta.parentSession`), inheriting model /
+ * reasoning-effort / permission at creation and remaining adjustable later.
  *
- * DSH 0.1.7 admits archived sessions to no model step: its archived-session
- * gate answers `{ kind: 'reject' }` on `agent/pre-step` for a session in the
- * registry archive set, so a turn ends `blocked` before the first request. The
- * archive is therefore lifted (unarchived) for exactly as long as a side chat
- * has work queued and restored as soon as its agent settles — see
- * `deliver`/`settleTurn` below.
+ * Visibility & archive-gate strategy (dual-layer):
+ * - Primary path (DSH 0.4.0+): new side chats are created with native
+ *   `meta.origin = 'side'`, which DSH natively hides from the main session list
+ *   and global search and cascade-deletes with the parent session. These
+ *   sessions are never archived, completely avoiding `ArchivedSessionGate`
+ *   conflicts during embedded native multi-turn prompts.
+ * - Fallback path (historical side chats created without `origin: 'side'`, or
+ *   older DSH runtimes that reject `origin: 'side'`): kept archived while idle
+ *   and unarchived before every turn — both on `/sidechat/api/*` deliveries and
+ *   via a `{ prepend: true }` `agent/pre-step` waterfall listener that lifts the
+ *   archive strictly before `ArchivedSessionGate` runs, then re-archives on
+ *   `agent/status -> idle` (and `session/event` `turn/end` fallback).
  *
  * All routes pass the same browser-trust fence as the /api gateway (loopback
  * or trusted authority; cross-site markers refuse).
@@ -144,6 +147,8 @@ interface SidechatRecord {
    * followup sent mid-turn can never be archived out from under itself.
    */
   pendingTurns: number
+  /** True when the session uses native `origin: 'side'` (never archived). */
+  nativeSideOrigin?: boolean
 }
 
 /** One persisted side-chat index entry in `dsh-side-chat-sessions.json`. */
@@ -152,6 +157,31 @@ interface StoredSidechatRecord {
   parentSessionId: string
   createdAt: number
   title?: string
+  nativeSideOrigin?: boolean
+}
+
+/** True when a live agent's session header declares native `origin: 'side'`. */
+function isNativeSideAgent(agent: SideAgent | undefined): boolean {
+  return agent?.session?.header?.origin === 'side'
+}
+
+/** True when a tracked side-chat record uses native `origin: 'side'`. */
+function isNativeSideRecord(record: SidechatRecord | undefined): boolean {
+  return record !== undefined && (record.nativeSideOrigin === true || isNativeSideAgent(record.handle.agent))
+}
+
+/** Fast check against `workspaceRegistry.archivedSessionIds` when exposed. */
+function isArchivedInRegistry(
+  registry: { readonly archivedSessionIds?: readonly string[] | ReadonlySet<string> } | undefined,
+  childId: string,
+): boolean | undefined {
+  const ids = registry?.archivedSessionIds
+  if (ids === undefined) return undefined
+  if (Array.isArray(ids)) return ids.includes(childId)
+  if (typeof (ids as ReadonlySet<string>).has === 'function') {
+    return (ids as ReadonlySet<string>).has(childId)
+  }
+  return undefined
 }
 
 /** Durable record list file (cleanup is a later feature; the list is the record). */
@@ -176,6 +206,7 @@ async function readRecords(): Promise<StoredSidechatRecord[]> {
       parentSessionId: entry.parentSessionId,
       createdAt: typeof entry.createdAt === 'number' ? entry.createdAt : 0,
       ...(typeof entry.title === 'string' && entry.title.trim() !== '' ? { title: entry.title.trim() } : {}),
+      ...(entry.nativeSideOrigin === true ? { nativeSideOrigin: true } : {}),
     }))
   } catch {
     return []
@@ -593,6 +624,7 @@ function buildApi(
         parentSessionId: record.parentSessionId,
         createdAt: record.createdAt,
         ...(record.title !== undefined && record.title !== '' ? { title: record.title } : {}),
+        ...(record.nativeSideOrigin === true ? { nativeSideOrigin: true } : {}),
       })
     }
     const records = [...merged.values()].sort((a, b) => a.createdAt - b.createdAt)
@@ -878,23 +910,70 @@ function buildApi(
     return queueVisibility(childId, () => ctx.workspaceRegistry.archiveSession(childId)).catch(() => {})
   }
 
+  /** Whether this process's DSH runtime accepts `meta.origin = 'side'`. */
+  let supportsNativeSideOrigin = true
+
+  /** True when a child id is known to use native `origin: 'side'`. */
+  const isNativeSideChild = (childId: string): boolean => {
+    const rec = sideChats.get(childId)
+    if (isNativeSideRecord(rec)) return true
+    if (storedRecords.get(childId)?.nativeSideOrigin === true) return true
+    return isNativeSideAgent(ctx.agents.get(childId))
+  }
+
+  /**
+   * Create a side-chat agent with native `origin: 'side'` when supported,
+   * falling back cleanly to a plain ordinary session if an older runtime
+   * rejects the `origin` header value.
+   */
+  const createSideAgent = async (
+    options: Parameters<typeof ctx.agents.create>[0],
+  ): Promise<{ handle: SideAgentHandle; nativeSideOrigin: boolean }> => {
+    if (supportsNativeSideOrigin) {
+      try {
+        const handle = await ctx.agents.create({
+          ...options,
+          meta: {
+            ...options.meta,
+            origin: 'side',
+          },
+        })
+        return { handle, nativeSideOrigin: isNativeSideAgent(handle.agent) }
+      } catch (error) {
+        // Retry once without `origin: 'side'` for older DSH builds that validate
+        // SessionOrigin strictly to `'subagent'`.
+        try {
+          const handle = await ctx.agents.create(options)
+          supportsNativeSideOrigin = false
+          return { handle, nativeSideOrigin: isNativeSideAgent(handle.agent) }
+        } catch {
+          throw error
+        }
+      }
+    }
+    const handle = await ctx.agents.create(options)
+    return { handle, nativeSideOrigin: isNativeSideAgent(handle.agent) }
+  }
+
   /** Count one settled turn and re-archive the session when the last one ends. */
   const settleTurn = (record: SidechatRecord): void => {
     if (record.pendingTurns > 0) record.pendingTurns -= 1
     if (record.pendingTurns > 0) return
+    if (isNativeSideRecord(record)) return
     void archiveChild(record.childId)
   }
 
   /**
-   * Hand one prompt to a side chat: lift the archive, deliver, and let the
-   * agent's own idle boundary put the session back out of every list. `followup`
-   * opens the driver synchronously (the phase turns `running` before it
-   * returns), so observing `whenIdle` right after it can never miss the turn.
+   * Hand one prompt to a side chat: lift the archive (for legacy/non-native
+   * sessions), deliver, and let the agent's own idle boundary put the session
+   * back out of every list. Native `origin: 'side'` sessions are never archived.
    */
   const deliver = async (record: SidechatRecord, message: unknown): Promise<void> => {
     record.pendingTurns += 1
     try {
-      await unarchiveChild(record.childId)
+      if (!isNativeSideRecord(record)) {
+        await unarchiveChild(record.childId)
+      }
       record.handle.agent.followup(message)
     } catch (error) {
       // Balance the count: the delivery never opened a turn.
@@ -905,21 +984,74 @@ function buildApi(
   }
 
   /**
-   * Keep a side-chat session archived after any turn ends — including turns
-   * submitted directly through the official embedded `conversation.content`
-   * composer rather than `sidechat.followup`.
+   * Fallback guard for historical or downgraded side-chat sessions that do not
+   * have native `origin: 'side'`:
+   * 1. Pre-step unarchive: registered with `{ prepend: true }` so it runs
+   *    strictly before `ArchivedSessionGate` when a turn is submitted directly
+   *    from the official embedded `conversation.content` composer.
+   * 2. Idle re-archive: listens to `agent/status` (`idle`) and `session/event`
+   *    (`turn/end`) instead of the non-existent agent event `turn/end`.
    */
   const installArchiveGuard = (agentCtx: Context, childId: string): void => {
     if (typeof agentCtx.on !== 'function') return
+
     const rearchiveIfIdle = (): void => {
+      if (isNativeSideChild(childId)) return
       const rec = sideChats.get(childId)
       if (rec !== undefined && rec.pendingTurns > 0) return
+      const liveAgent = rec?.handle.agent ?? ctx.agents.get(childId)
+      const status = (liveAgent as { status?: string } | undefined)?.status
+      if (status === 'running') return
       void archiveChild(childId)
     }
+
+    const preStepHandler = async (
+      payload: unknown,
+      next: () => Promise<unknown>,
+    ): Promise<unknown> => {
+      const targetId = (payload as { agent?: { id?: string } } | undefined)?.agent?.id
+      if (targetId !== undefined && targetId !== childId) return next()
+      if (isNativeSideChild(childId)) return next()
+      const archived = isArchivedInRegistry(ctx.workspaceRegistry, childId)
+      if (archived !== false) {
+        await unarchiveChild(childId)
+      }
+      return next()
+    }
+
     try {
-      agentCtx.on('turn/end', rearchiveIfIdle)
+      ;(agentCtx.on as (event: string, listener: unknown, options?: { prepend?: boolean }) => unknown)(
+        'agent/pre-step',
+        preStepHandler,
+        { prepend: true },
+      )
     } catch {
-      // Ignore on hosts that do not expose turn/end on the agent context.
+      try {
+        agentCtx.on('agent/pre-step', preStepHandler)
+      } catch {
+        // Ignore on hosts/stubs that do not accept agent/pre-step listeners.
+      }
+    }
+
+    try {
+      agentCtx.on('agent/status', (payload: unknown) => {
+        const status = typeof payload === 'string'
+          ? payload
+          : (payload as { status?: string } | undefined)?.status
+        if (status === 'idle') rearchiveIfIdle()
+      })
+    } catch {
+      // Ignore on hosts that do not expose agent/status.
+    }
+
+    try {
+      agentCtx.on('session/event', (session: unknown, event: unknown) => {
+        const sid = (session as { id?: string } | undefined)?.id
+        const type = (event as { type?: string } | undefined)?.type
+        if (sid === childId && type === 'turn/end') rearchiveIfIdle()
+      })
+    } catch {
+      // Ignore on hosts that do not expose session/event.
     }
   }
 
@@ -984,7 +1116,7 @@ function buildApi(
     const prefs = currentPrefs()
 
     const childId = `subchat-${randomUUID()}`
-    const handle = await ctx.agents.create({
+    const { handle, nativeSideOrigin } = await createSideAgent({
       sessionId: childId,
       meta: {
         ...(cwd === undefined ? {} : { cwd }),
@@ -1080,6 +1212,7 @@ function buildApi(
       createdAt,
       ...(title !== undefined ? { title } : {}),
       pendingTurns: 0,
+      ...(nativeSideOrigin ? { nativeSideOrigin: true } : {}),
     }
     sideChats.set(childId, child)
     storedRecords.set(childId, {
@@ -1087,6 +1220,7 @@ function buildApi(
       parentSessionId,
       createdAt,
       ...(title !== undefined ? { title } : {}),
+      ...(nativeSideOrigin ? { nativeSideOrigin: true } : {}),
     })
     persist()
 
@@ -1130,32 +1264,49 @@ function buildApi(
       assembled: undefined,
     }
     const parentCtx = parentInfo.ctx
-    const handle = await ctx.agents.create({
-      sessionId: stored.childId,
-      meta: {
-        ...(parentInfo.cwd === undefined ? {} : { cwd: parentInfo.cwd }),
-        parentSession: stored.parentSessionId,
-      },
-      agentOptions: {
-        provider,
-        model,
-        ...(parentInfo.maxTokens === undefined ? {} : { maxTokens: parentInfo.maxTokens }),
-      },
-      setup: (agentCtx: Context) => {
-        if (parentCtx !== undefined) {
-          ctx.agentPresets.composeFrom(agentCtx, parentCtx)
-        }
-        registerReadMainSessionTool(agentCtx, stored.parentSessionId)
-        installArchiveGuard(agentCtx, stored.childId)
-        if (durableModelSelection) {
-          ;(installModelSelection as SideInstallModelSwitchNotice | undefined)?.(agentCtx)
-          return
-        }
-        if (installModelSelection !== undefined) {
-          ;(installModelSelection as SideInstallModelSelection)(agentCtx, selection)
-        }
-      },
-    })
+    const setupChild = (agentCtx: Context): void => {
+      if (parentCtx !== undefined) {
+        ctx.agentPresets.composeFrom(agentCtx, parentCtx)
+      }
+      registerReadMainSessionTool(agentCtx, stored.parentSessionId)
+      installArchiveGuard(agentCtx, stored.childId)
+      if (durableModelSelection) {
+        ;(installModelSelection as SideInstallModelSwitchNotice | undefined)?.(agentCtx)
+        return
+      }
+      if (installModelSelection !== undefined) {
+        ;(installModelSelection as SideInstallModelSelection)(agentCtx, selection)
+      }
+    }
+    const agentOptions = {
+      provider,
+      model,
+      ...(parentInfo.maxTokens === undefined ? {} : { maxTokens: parentInfo.maxTokens }),
+    }
+    let handle: SideAgentHandle
+    if (typeof ctx.agents.resume === 'function') {
+      handle = await ctx.agents.resume({
+        resumeSessionId: stored.childId,
+        agentOptions,
+        setup: setupChild,
+      })
+    } else {
+      handle = await ctx.agents.create({
+        sessionId: stored.childId,
+        meta: {
+          ...(parentInfo.cwd === undefined ? {} : { cwd: parentInfo.cwd }),
+          parentSession: stored.parentSessionId,
+          ...(stored.nativeSideOrigin === true ? { origin: 'side' as const } : {}),
+        },
+        agentOptions,
+        setup: setupChild,
+      })
+    }
+    const nativeSideOrigin = stored.nativeSideOrigin === true || isNativeSideAgent(handle.agent)
+    if (nativeSideOrigin && stored.nativeSideOrigin !== true) {
+      stored.nativeSideOrigin = true
+      persist()
+    }
     recordSelection(handle.agent, selection.current)
     const record: SidechatRecord = {
       childId: stored.childId,
@@ -1165,6 +1316,7 @@ function buildApi(
       createdAt: stored.createdAt,
       ...(stored.title !== undefined ? { title: stored.title } : {}),
       pendingTurns: 0,
+      ...(nativeSideOrigin ? { nativeSideOrigin: true } : {}),
     }
     sideChats.set(stored.childId, record)
     return record
@@ -1181,9 +1333,13 @@ function buildApi(
     if (record === undefined) {
       const live = ctx.agents.get(childId)
       if (live !== undefined) {
-        await unarchiveChild(childId)
-        live.followup(message)
-        void live.whenIdle().then(() => { void archiveChild(childId) }, () => { void archiveChild(childId) })
+        if (isNativeSideAgent(live)) {
+          live.followup(message)
+        } else {
+          await unarchiveChild(childId)
+          live.followup(message)
+          void live.whenIdle().then(() => { void archiveChild(childId) }, () => { void archiveChild(childId) })
+        }
         return { accepted: true }
       }
       const stored = storedRecords.get(childId)
@@ -1844,22 +2000,44 @@ export function apply(ctx: Context): void {
           } catch {
             // A half-disposed agent must not stop the archive restore below.
           }
-          try {
-            await ctx.workspaceRegistry.archiveSession(record.childId)
-          } catch {
-            // Best-effort: a still-active session stays visible until next run.
+          if (!isNativeSideRecord(record)) {
+            try {
+              await ctx.workspaceRegistry.archiveSession(record.childId)
+            } catch {
+              // Best-effort: a still-active session stays visible until next run.
+            }
           }
         }
       })()
     }
   }, 'dsh-side-chat: dispose side chats')
 
-  // Load persisted historical side-chat index and re-archive recorded side chats
-  // that an interrupted run or manual restore left visible in the main list.
+  // Load persisted historical side-chat index and re-archive legacy (non-native
+  // `origin: 'side'`) side chats that an interrupted run left visible. Native
+  // `origin: 'side'` sessions are natively hidden and must stay unarchived so
+  // `ArchivedSessionGate` never rejects them.
   ctx.effect(() => {
     void (async () => {
       for (const record of await readRecords()) {
         storedRecords.set(record.childId, record)
+        let isNativeSide = record.nativeSideOrigin === true
+        if (!isNativeSide && typeof ctx.sessionQuery?.readSession === 'function') {
+          try {
+            const snapshot = await ctx.sessionQuery.readSession(record.childId)
+            if (snapshot.session?.origin === 'side') {
+              isNativeSide = true
+              record.nativeSideOrigin = true
+            }
+          } catch {
+            // Session log absent/expired; treat as legacy record below.
+          }
+        }
+        if (isNativeSide) {
+          if (isArchivedInRegistry(ctx.workspaceRegistry, record.childId) === true) {
+            await ctx.workspaceRegistry.unarchiveSession?.(record.childId).catch(() => {})
+          }
+          continue
+        }
         try {
           await ctx.workspaceRegistry.archiveSession(record.childId)
         } catch {
