@@ -5,10 +5,12 @@
 export const LOCALE_NS = 'sidechat'
 
 export const zh = {
+  'ask.copy': '复制',
+  'ask.menuLabel': '选中文本操作',
   'ask.new': '在侧边聊天中提问',
   'ask.continue': '继续在激活的侧边聊天中提问',
   'panel.title': '侧边聊天',
-  'panel.empty': '当前会话还没有侧边聊天。选中消息文本后点「在侧边聊天中提问」即可发起。',
+  'panel.empty': '当前会话还没有侧边聊天。选中消息文本后右键点击「在侧边聊天中提问」即可发起（也可在设置中切换为划词立即弹出）。',
   'panel.close': '关闭',
   'panel.input.placeholder': '输入消息，回车发送',
   'panel.send': '发送',
@@ -66,6 +68,12 @@ export const zh = {
   'settings.lookupDesc': '新会话的侧边聊天默认打开此开关；可在每次聊天中临时更改',
   'settings.sendImmediatelyTitle': '选中内容后立即发送',
   'settings.sendImmediatelyDesc': '关闭后，选中的内容会作为附件先放进侧边聊天输入框，由你确认后再发送',
+  'settings.selectionMenuTriggerTitle': '选中文本菜单触发方式',
+  'settings.selectionMenuTriggerDesc': '控制主会话划词后如何显示「在侧边聊天中提问」菜单（仅影响主会话，侧边聊天回复内的带回菜单不变）',
+  'settings.selectionMenuTriggerContextTitle': '右键菜单（推荐）',
+  'settings.selectionMenuTriggerContextDesc': '选中文字时不主动弹窗；在选中文字上右键弹出包含「复制」与「在侧边聊天中提问」的菜单',
+  'settings.selectionMenuTriggerSelectionTitle': '划词后立即弹出（经典）',
+  'settings.selectionMenuTriggerSelectionDesc': '选中文字松开鼠标后立即在上方浮出「在侧边聊天中提问」按钮，不接管右键菜单',
   'settings.defaultPromptTitle': '默认用户提示词',
   'settings.defaultPromptDesc': '「立即发送」开启时，选中的内容会自动附加这段提示词，让回答更符合你的需求',
   'settings.defaultPromptPlaceholder': '例如：请用中文回答，并尽量简洁…',
@@ -135,10 +143,12 @@ export const zh = {
 }
 
 export const en = {
+  'ask.copy': 'Copy',
+  'ask.menuLabel': 'Selected text actions',
   'ask.new': 'Ask in side chat',
   'ask.continue': 'Continue active side chat',
   'panel.title': 'Side chat',
-  'panel.empty': 'No side chat for this conversation yet. Select some message text and choose "Ask in side chat".',
+  'panel.empty': 'No side chat for this conversation yet. Select some message text and right-click to choose "Ask in side chat" (or switch to immediate popup in Settings).',
   'panel.close': 'Close',
   'panel.input.placeholder': 'Type a message, Enter to send',
   'panel.send': 'Send',
@@ -196,6 +206,12 @@ export const en = {
   'settings.lookupDesc': 'New conversations start with this switch on; you can still change it per chat',
   'settings.sendImmediatelyTitle': 'Send selected text immediately',
   'settings.sendImmediatelyDesc': 'When off, the selection is staged as an attachment in the composer for you to confirm before sending',
+  'settings.selectionMenuTriggerTitle': 'Text-selection menu trigger',
+  'settings.selectionMenuTriggerDesc': 'Controls how "Ask in side chat" appears when selecting text in the main chat (side-chat bring-back menu is unchanged)',
+  'settings.selectionMenuTriggerContextTitle': 'Right-click context menu (recommended)',
+  'settings.selectionMenuTriggerContextDesc': 'Stay out of the way while selecting; right-click the selection for a menu with Copy and Ask in side chat',
+  'settings.selectionMenuTriggerSelectionTitle': 'Pop up immediately on selection (classic)',
+  'settings.selectionMenuTriggerSelectionDesc': 'Show the floating "Ask in side chat" bar right above the selection without intercepting right-click',
   'settings.defaultPromptTitle': 'Default prompt',
   'settings.defaultPromptDesc': 'When "send immediately" is on, this prompt is appended to the selection so the answer matches your needs',
   'settings.defaultPromptPlaceholder': 'e.g. Answer in Chinese and keep it concise…',

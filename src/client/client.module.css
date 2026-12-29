@@ -40,6 +40,59 @@
   opacity: 0.55;
 }
 
+/* ---- Right-click selection context menu ---- */
+.contextMenu {
+  position: fixed;
+  z-index: 2147483000;
+  min-width: 184px;
+  max-width: 280px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  background: var(--dsw-alias-bg-overlay);
+  border: 1px solid var(--dsw-alias-border-l3);
+  border-radius: 10px;
+  padding: 4px;
+  box-shadow: 0 8px 24px var(--dsw-alias-bg-mask-2);
+  pointer-events: auto;
+  user-select: none;
+}
+
+.contextMenuItem {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  text-align: left;
+  font-family: var(--dsw-font-family);
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--dsw-alias-label-primary);
+  background: transparent;
+  border: none;
+  border-radius: 7px;
+  padding: 6px 10px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.contextMenuItem:hover:not(:disabled),
+.contextMenuItem:focus-visible:not(:disabled) {
+  background: var(--dsw-alias-interactive-bg-hover);
+  outline: none;
+}
+
+.contextMenuItem:disabled {
+  cursor: default;
+  opacity: 0.55;
+}
+
+.contextMenuDivider {
+  height: 1px;
+  margin: 3px 6px;
+  background: var(--dsw-alias-border-l2);
+}
+
 /* ---- Right-side panel ---- */
 .panel {
   position: fixed;

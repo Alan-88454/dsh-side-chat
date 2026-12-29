@@ -22,9 +22,11 @@ through first, then bring the answer back and answer the dialog.
 
 ## What it does
 
-- **Select text → ask in a side chat.** Select any part of a message and a
-  floating button *"Ask in side chat"* appears. The selected text is carried
-  into the side chat automatically.
+- **Select text → right-click to ask in a side chat.** By default, selecting
+  message text stays out of the way; **right-clicking** the selection opens a
+  vertical menu with **Copy** and **Ask in side chat** (plus **Continue active
+  side chat** when one is active). You can also switch back to the classic
+  immediate popup bar in Settings.
 - **Per-conversation isolation.** Each side chat is a hidden ordinary DSH
   session (`meta.parentSession` links it to the conversation that started it,
   and the session is archived so it stays out of the main session list).
@@ -262,7 +264,9 @@ in the profile directory and restart `dsh web`.
 ## Usage
 
 1. Select part of any message in the main conversation.
-2. A floating **"Ask in side chat"** button appears — click it.
+2. **Right-click** the selection and choose **"Ask in side chat"** from the
+   context menu (alongside **"Copy"**; or switch `selectionMenuTrigger` in
+   Settings back to immediate popup on selection).
    - If a side chat already exists for this conversation, you'll also see
      **"Continue active side chat"**.
 3. The right-side panel opens (or expands) with the selected text staged in the
@@ -329,6 +333,7 @@ Open DSH **Settings → 侧边聊天 (Side chat)** to configure:
 | --- | --- | --- |
 | `lookupDefault` | off | Whether the "look up workspace / parent" switch is on by default for new side chats. |
 | `sendImmediately` | on | Whether selecting text sends it immediately, or stages it as an attachment. |
+| `selectionMenuTrigger` | `contextmenu` | How the main-chat text-selection menu is triggered: `contextmenu` opens a vertical right-click menu with Copy and Ask in side chat (default); `selection` restores the classic immediate floating bar without intercepting right-click. |
 | `defaultPrompt` | *(empty)* | Extra prompt appended when the selection is sent immediately. |
 | `bringMode` | `draft` | Where brought-back content lands: `draft` into the composer, or `context` as a collapsed context row. |
 | `panelHome` | `sidebar-right` | Where the panel lives: `sidebar-right` docks it into the new built-in right sidebar as a "Side chat" tab (same rail as document previews, default); `floating` is the classic drag-resizable right-edge panel. In floating mode the side chat yields automatically while the built-in sidebar is open (docked, fullscreen or floated), so the two never cover each other. |

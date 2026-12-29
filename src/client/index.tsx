@@ -5,7 +5,7 @@
  * section. The panel is isolated per current conversation and talks to the
  * host /sidechat API.
  */
-import { useCallback, useEffect, useMemo, useRef, useState, type ComponentType, type CSSProperties, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentType, type CSSProperties, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react'
 import { useSyncExternalStore } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import {
@@ -52,6 +52,7 @@ import {
   type SidechatToolStatus,
 } from './api.ts'
 import { en, LOCALE_NS, zh, type SidechatLocaleKey } from './locales.ts'
+import { clampContextMenuPosition, copyTextToClipboard, isPointInSelection } from './selection-menu-utils.ts'
 import { SUBCHAT_PREFS_DEFAULTS, type SubchatPrefs } from '../settings-shared.ts'
 import css from './client.module.css'
 import './layout.css'
@@ -101,7 +102,6 @@ interface PanelState {
 interface SidechatSnapshot {
   current: string | undefined
   panel: PanelState
-  anchor: SelectionAnchor | null
   prefs: SubchatPrefs
   /** The current main conversation's pending user-question dialog (null = none). */
   mainQuestion: SideQuestionItem[] | null
@@ -122,7 +122,6 @@ interface SidechatStore {
   getSnapshot(): SidechatSnapshot
   subscribe(fn: () => void): () => void
   setCurrent(current: string | undefined): void
-  setAnchor(anchor: SelectionAnchor | null): void
   setPrefs(prefs: SubchatPrefs): void
   setMainQuestion(questions: SideQuestionItem[] | null): void
   setChildPendingInteraction(interaction: SidePendingInteraction | null): void
@@ -169,7 +168,6 @@ function emptyPanel(): PanelState {
 function createStore(): SidechatStore {
   let current: string | undefined
   let panel: PanelState = emptyPanel()
-  let anchor: SelectionAnchor | null = null
   let prefs: SubchatPrefs = { ...SUBCHAT_PREFS_DEFAULTS }
   let mainQuestion: SideQuestionItem[] | null = null
   let childPendingInteraction: SidePendingInteraction | null = null
@@ -188,10 +186,10 @@ function createStore(): SidechatStore {
   let dockLaunch: (() => void) | null = null
   // Cached snapshot: useSyncExternalStore compares identity, so the object is
   // only rebuilt on a mutation — never inside getSnapshot itself.
-  let snapshot: SidechatSnapshot = { current, panel, anchor, prefs, mainQuestion, childPendingInteraction, dismissedQuestionIds, dockAvailable }
+  let snapshot: SidechatSnapshot = { current, panel, prefs, mainQuestion, childPendingInteraction, dismissedQuestionIds, dockAvailable }
 
   const notify = (): void => {
-    snapshot = { current, panel, anchor, prefs, mainQuestion, childPendingInteraction, dismissedQuestionIds, dockAvailable }
+    snapshot = { current, panel, prefs, mainQuestion, childPendingInteraction, dismissedQuestionIds, dockAvailable }
     for (const fn of [...listeners]) fn()
   }
 
@@ -208,14 +206,9 @@ function createStore(): SidechatStore {
       panel = next === undefined
         ? emptyPanel()
         : (bySession.get(next) ?? { ...emptyPanel(), parentSessionId: next, lookup: prefs.lookupDefault })
-      anchor = null
       mainQuestion = null
       childPendingInteraction = null
       dismissedQuestionIds = []
-      notify()
-    },
-    setAnchor(next) {
-      anchor = next
       notify()
     },
     setPrefs(next) {
@@ -702,59 +695,221 @@ function PermissionSelect(props: {
   )
 }
 
+/** Snapshot captured when the user right-clicks a main-chat text selection. */
+interface SelectionContextMenuState {
+  rawText: string
+  trimmedText: string
+  anchorX: number
+  anchorY: number
+}
+
+function closestElementFromNode(node: Node | null | undefined): Element | null {
+  if (node === null || node === undefined) return null
+  return node.nodeType === 1 ? (node as Element) : node.parentElement
+}
+
+function isExcludedSelectionNode(node: Node | null | undefined): boolean {
+  const element = closestElementFromNode(node)
+  if (element === null) return false
+  return (
+    element.closest('input, textarea, [contenteditable="true"]') !== null
+    || element.closest('[data-dsh-side-chat]') !== null
+  )
+}
+
 /**
- * The floating selection menu: listens to the document selection and shows
- * one or two buttons (start / continue), dispatching to the host API.
+ * The main-chat text-selection menu: supports either the default right-click
+ * context menu (`Copy` + `Ask in side chat` + optional `Continue active side chat`)
+ * or the classic floating bar immediately on text selection, controlled by
+ * `prefs.selectionMenuTrigger`.
  */
 function SelectionMenu(props: { store: SidechatStore; t: (key: SidechatLocaleKey) => string }) {
-  const { anchor, current, panel, prefs } = useSyncExternalStore(props.store.subscribe, props.store.getSnapshot)
+  const { current, panel, prefs } = useSyncExternalStore(props.store.subscribe, props.store.getSnapshot)
   const [local, setLocal] = useState<SelectionAnchor | null>(null)
+  const [contextMenu, setContextMenu] = useState<SelectionContextMenuState | null>(null)
+  const [menuPos, setMenuPos] = useState<{ left: number; top: number } | null>(null)
+  const menuRef = useRef<HTMLDivElement | null>(null)
+  const openedAtRef = useRef<number>(0)
+
+  const triggerMode = prefs.selectionMenuTrigger
 
   useEffect(() => {
-    const compute = (): void => {
-      const selection = window.getSelection()
-      if (selection === null || selection.isCollapsed) {
-        setLocal(null)
-        return
-      }
-      const text = selection.toString().trim()
-      if (text === '') {
-        setLocal(null)
-        return
-      }
-      const range = selection.getRangeAt(0)
-      const node = range.startContainer
-      const element = node.nodeType === 1 ? (node as Element) : node.parentElement
-      if (element !== null && element.closest('input, textarea, [contenteditable="true"]') !== null) {
-        setLocal(null)
-        return
-      }
-      // Never offer "ask in side chat" for selections inside the side-chat panel
-      // (those belong to the bring-back-to-main menu instead).
-      if (element !== null && element.closest('[data-dsh-side-chat]') !== null) {
-        setLocal(null)
-        return
-      }
-      const rect = range.getBoundingClientRect()
-      if (rect.width === 0 && rect.height === 0) {
-        setLocal(null)
-        return
-      }
-      setLocal({ text, x: rect.left + rect.width / 2, y: rect.top })
-    }
-    const onMouseUp = (): void => { window.setTimeout(compute, 0) }
-    document.addEventListener('mouseup', onMouseUp)
-    document.addEventListener('selectionchange', compute)
-    return () => {
-      document.removeEventListener('mouseup', onMouseUp)
-      document.removeEventListener('selectionchange', compute)
-    }
-  }, [])
+    setLocal(null)
+    setContextMenu(null)
+    setMenuPos(null)
+    if (current === undefined) return
 
-  const start = useCallback(() => {
-    if (local === null || current === undefined) return
+    if (triggerMode === 'selection') {
+      const compute = (): void => {
+        const selection = window.getSelection()
+        if (selection === null || selection.isCollapsed) {
+          setLocal(null)
+          return
+        }
+        const text = selection.toString().trim()
+        if (text === '') {
+          setLocal(null)
+          return
+        }
+        const range = selection.getRangeAt(0)
+        if (isExcludedSelectionNode(range.startContainer)) {
+          setLocal(null)
+          return
+        }
+        const rect = range.getBoundingClientRect()
+        if (rect.width === 0 && rect.height === 0) {
+          setLocal(null)
+          return
+        }
+        setLocal({ text, x: rect.left + rect.width / 2, y: rect.top })
+      }
+      const onMouseUp = (): void => { window.setTimeout(compute, 0) }
+      document.addEventListener('mouseup', onMouseUp)
+      document.addEventListener('selectionchange', compute)
+      return () => {
+        document.removeEventListener('mouseup', onMouseUp)
+        document.removeEventListener('selectionchange', compute)
+      }
+    }
+
+    const onContextMenu = (event: MouseEvent): void => {
+      if (event.defaultPrevented) return
+      const targetNode = event.target instanceof Node ? event.target : null
+      const targetElement = closestElementFromNode(targetNode)
+      if (
+        targetElement !== null
+        && (
+          targetElement.closest('input, textarea, [contenteditable="true"]') !== null
+          || targetElement.closest('[data-dsh-side-chat]') !== null
+          || targetElement.closest('[role="menu"], [data-context-menu]') !== null
+        )
+      ) {
+        return
+      }
+
+      const selection = window.getSelection()
+      if (selection === null || selection.isCollapsed || selection.rangeCount <= 0) {
+        setContextMenu(null)
+        return
+      }
+      const rawText = selection.toString()
+      const trimmedText = rawText.trim()
+      if (trimmedText === '') {
+        setContextMenu(null)
+        return
+      }
+
+      let range: Range
+      try {
+        range = selection.getRangeAt(0)
+      } catch {
+        setContextMenu(null)
+        return
+      }
+      if (
+        isExcludedSelectionNode(selection.anchorNode)
+        || isExcludedSelectionNode(selection.focusNode)
+        || isExcludedSelectionNode(range.commonAncestorContainer)
+      ) {
+        setContextMenu(null)
+        return
+      }
+
+      if (!isPointInSelection(selection, event.clientX, event.clientY, targetNode, 6)) {
+        setContextMenu(null)
+        return
+      }
+
+      event.preventDefault()
+      openedAtRef.current = typeof performance !== 'undefined' ? performance.now() : Date.now()
+      setMenuPos({ left: event.clientX + 2, top: event.clientY + 2 })
+      setContextMenu({
+        rawText,
+        trimmedText,
+        anchorX: event.clientX,
+        anchorY: event.clientY,
+      })
+    }
+
+    document.addEventListener('contextmenu', onContextMenu)
+    return () => {
+      document.removeEventListener('contextmenu', onContextMenu)
+    }
+  }, [triggerMode, current])
+
+  useEffect(() => {
+    if (contextMenu === null) return
+    const close = (): void => { setContextMenu(null) }
+    const onPointerDown = (event: Event): void => {
+      if (menuRef.current !== null && event.target instanceof Node && menuRef.current.contains(event.target)) {
+        return
+      }
+      close()
+    }
+    const onKeyDown = (event: KeyboardEvent): void => {
+      if (event.key === 'Escape') {
+        event.preventDefault()
+        close()
+        return
+      }
+      if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+        const items = menuRef.current?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]:not(:disabled)')
+        if (items === undefined || items.length === 0) return
+        event.preventDefault()
+        const list = Array.from(items)
+        const activeIndex = list.findIndex((item) => item === document.activeElement)
+        const delta = event.key === 'ArrowDown' ? 1 : -1
+        const nextIndex = activeIndex < 0
+          ? (delta > 0 ? 0 : list.length - 1)
+          : (activeIndex + delta + list.length) % list.length
+        list[nextIndex]?.focus()
+      }
+    }
+    const onSelectionChange = (): void => {
+      const now = typeof performance !== 'undefined' ? performance.now() : Date.now()
+      if (now - openedAtRef.current < 50) return
+      const selection = window.getSelection()
+      if (selection === null || selection.isCollapsed || selection.toString().trim() === '') {
+        close()
+      }
+    }
+
+    document.addEventListener('pointerdown', onPointerDown, true)
+    document.addEventListener('mousedown', onPointerDown, true)
+    document.addEventListener('keydown', onKeyDown)
+    document.addEventListener('selectionchange', onSelectionChange)
+    window.addEventListener('scroll', close, true)
+    window.addEventListener('resize', close)
+    window.addEventListener('blur', close)
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown, true)
+      document.removeEventListener('mousedown', onPointerDown, true)
+      document.removeEventListener('keydown', onKeyDown)
+      document.removeEventListener('selectionchange', onSelectionChange)
+      window.removeEventListener('scroll', close, true)
+      window.removeEventListener('resize', close)
+      window.removeEventListener('blur', close)
+    }
+  }, [contextMenu])
+
+  useLayoutEffect(() => {
+    if (contextMenu === null) return
+    const el = menuRef.current
+    const width = el !== null && el.offsetWidth > 0 ? el.offsetWidth : 200
+    const height = el !== null && el.offsetHeight > 0 ? el.offsetHeight : 110
+    setMenuPos(clampContextMenuPosition(
+      contextMenu.anchorX,
+      contextMenu.anchorY,
+      width,
+      height,
+      window.innerWidth,
+      window.innerHeight,
+    ))
+  }, [contextMenu, panel.activeChildId])
+
+  const startWithText = useCallback((text: string) => {
+    if (current === undefined || text === '') return
     const parentSessionId = current
-    const text = local.text
     const snap = props.store.getSnapshot().panel
     if (prefs.sendImmediately) {
       const content: PromptContentPart[] = [
@@ -799,12 +954,12 @@ function SelectionMenu(props: { store: SidechatStore; t: (key: SidechatLocaleKey
       void refreshDirectory(props.store)
     }
     setLocal(null)
-  }, [local, current, prefs, props.store])
+    setContextMenu(null)
+  }, [current, prefs, props.store])
 
-  const continueChat = useCallback(() => {
-    if (local === null || current === undefined) return
+  const continueChatWithText = useCallback((text: string) => {
+    if (current === undefined || text === '') return
     const parentSessionId = current
-    const text = local.text
     const active = props.store.getSnapshot().panel.activeChildId
     if (active === null) return
     props.store.openPanel(parentSessionId)
@@ -823,14 +978,73 @@ function SelectionMenu(props: { store: SidechatStore; t: (key: SidechatLocaleKey
       props.store.patch({ attachment: text })
     }
     setLocal(null)
-  }, [local, current, prefs, props.store])
+    setContextMenu(null)
+  }, [current, prefs, props.store])
 
-  if (local === null || current === undefined) return null
+  const copySelection = useCallback(() => {
+    if (contextMenu === null) return
+    const text = contextMenu.rawText
+    setContextMenu(null)
+    void copyTextToClipboard(text)
+  }, [contextMenu])
+
+  if (current === undefined) return null
   const hasActive = panel.activeChildId !== null
+
+  if (triggerMode === 'contextmenu') {
+    if (contextMenu === null) return null
+    const pos = menuPos ?? { left: contextMenu.anchorX + 2, top: contextMenu.anchorY + 2 }
+    return (
+      <div
+        ref={menuRef}
+        className={css.contextMenu}
+        role="menu"
+        aria-label={props.t('ask.menuLabel')}
+        data-context-menu="dsh-side-chat"
+        style={{ left: pos.left, top: pos.top }}
+        onMouseDown={(e) => { e.preventDefault() }}
+        onContextMenu={(e) => {
+          e.preventDefault()
+          setContextMenu(null)
+        }}
+      >
+        <button type="button" role="menuitem" className={css.contextMenuItem} onClick={copySelection}>
+          {props.t('ask.copy')}
+        </button>
+        <div className={css.contextMenuDivider} role="separator" />
+        <button
+          type="button"
+          role="menuitem"
+          className={css.contextMenuItem}
+          onClick={() => { startWithText(contextMenu.trimmedText) }}
+        >
+          {props.t('ask.new')}
+        </button>
+        {hasActive && (
+          <button
+            type="button"
+            role="menuitem"
+            className={css.contextMenuItem}
+            onClick={() => { continueChatWithText(contextMenu.trimmedText) }}
+          >
+            {props.t('ask.continue')}
+          </button>
+        )}
+      </div>
+    )
+  }
+
+  if (local === null) return null
   return (
     <div className={css.selectionMenu} style={{ left: local.x, top: local.y - 46 }}>
-      <button type="button" className={css.selectionButton} onClick={start}>{props.t('ask.new')}</button>
-      {hasActive && <button type="button" className={css.selectionButton} onClick={continueChat}>{props.t('ask.continue')}</button>}
+      <button type="button" className={css.selectionButton} onClick={() => { startWithText(local.text) }}>
+        {props.t('ask.new')}
+      </button>
+      {hasActive && (
+        <button type="button" className={css.selectionButton} onClick={() => { continueChatWithText(local.text) }}>
+          {props.t('ask.continue')}
+        </button>
+      )}
     </div>
   )
 }
@@ -2158,6 +2372,40 @@ function SettingsSection(props: { store: SidechatStore; t: (key: SidechatLocaleK
       </label>
       <div className={css.settingsRow}>
         <span className={css.settingsRowText}>
+          <span className={css.settingsRowTitle}>{t('settings.selectionMenuTriggerTitle')}</span>
+          <span className={css.settingsRowDesc}>{t('settings.selectionMenuTriggerDesc')}</span>
+        </span>
+      </div>
+      <div className={css.settingsBringMode}>
+        <label className={`${css.settingsBringOption} ${prefs.selectionMenuTrigger === 'contextmenu' ? css.settingsBringOptionActive : ''}`}>
+          <input
+            type="radio"
+            name="dsh-side-chat-selection-trigger"
+            className={css.settingsToggle}
+            checked={prefs.selectionMenuTrigger === 'contextmenu'}
+            onChange={() => { toggle({ selectionMenuTrigger: 'contextmenu' }) }}
+          />
+          <span className={css.settingsRowText}>
+            <span className={css.settingsRowTitle}>{t('settings.selectionMenuTriggerContextTitle')}</span>
+            <span className={css.settingsRowDesc}>{t('settings.selectionMenuTriggerContextDesc')}</span>
+          </span>
+        </label>
+        <label className={`${css.settingsBringOption} ${prefs.selectionMenuTrigger === 'selection' ? css.settingsBringOptionActive : ''}`}>
+          <input
+            type="radio"
+            name="dsh-side-chat-selection-trigger"
+            className={css.settingsToggle}
+            checked={prefs.selectionMenuTrigger === 'selection'}
+            onChange={() => { toggle({ selectionMenuTrigger: 'selection' }) }}
+          />
+          <span className={css.settingsRowText}>
+            <span className={css.settingsRowTitle}>{t('settings.selectionMenuTriggerSelectionTitle')}</span>
+            <span className={css.settingsRowDesc}>{t('settings.selectionMenuTriggerSelectionDesc')}</span>
+          </span>
+        </label>
+      </div>
+      <div className={css.settingsRow}>
+        <span className={css.settingsRowText}>
           <span className={css.settingsRowTitle}>{t('settings.bringModeTitle')}</span>
           <span className={css.settingsRowDesc}>{t('settings.bringModeDesc')}</span>
         </span>
@@ -2570,6 +2818,7 @@ export function apply(ctx: Context): void {
       slashTarget: raw.slashTarget === 'active' ? 'active' : 'new',
       inheritParentContext: typeof raw.inheritParentContext === 'boolean' ? raw.inheritParentContext : SUBCHAT_PREFS_DEFAULTS.inheritParentContext,
       defaultPermissionMode: raw.defaultPermissionMode === 'inherit' ? 'inherit' : 'read-only',
+      selectionMenuTrigger: raw.selectionMenuTrigger === 'selection' ? 'selection' : 'contextmenu',
     })
   })
 

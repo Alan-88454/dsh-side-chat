@@ -260,8 +260,9 @@ pnpm build          # 末尾依次跑 check-seed-exports 与 check-dsh-compat
   再退回 `requestHeader().config` 与 agent options。
 - 0.2.2-alpha.3 新增原生文本交互面（`uiConversation.interactions` +
   `conversation.chat.text-interaction` 插槽，可选插件 `dsh-message-quotes` 用于「引用」）；
-  本插件的选中浮动菜单仍用 document `selectionchange`，不注册该面——两者同装时会有两个
-  入口，属交互重叠。
+  本插件的主会话划词菜单默认采用自定义右键菜单（`selectionMenuTrigger: 'contextmenu'`，
+  选中时不主动弹窗，仅在命中选中文本区域右键时弹出「复制 / 在侧边聊天中提问」），可在设置
+  切回经典 `selectionchange` 立即弹出模式；两者同装时不再在划词瞬间重叠弹窗。
 - 宿主路由在 `/sidechat/api/*`；客户端 bundle 有两个频道 id
   （`dsh-side-chat-plus` 与 `dsh-external/dsh-side-chat-plus`），两者都要顾及。
 - `src/trust-fence.ts` 是 DSH `/api` 信任栅栏的自带副本，必须与运行时逐条对齐：loopback、

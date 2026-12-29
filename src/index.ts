@@ -573,6 +573,7 @@ const PrefsSchema: z<SubchatPrefs> = z.object({
   slashTarget: z.union(['new', 'active']).default(SUBCHAT_PREFS_DEFAULTS.slashTarget),
   inheritParentContext: z.boolean().default(SUBCHAT_PREFS_DEFAULTS.inheritParentContext),
   defaultPermissionMode: z.union(['read-only', 'inherit']).default(SUBCHAT_PREFS_DEFAULTS.defaultPermissionMode),
+  selectionMenuTrigger: z.union(['contextmenu', 'selection']).default(SUBCHAT_PREFS_DEFAULTS.selectionMenuTrigger),
 })
 
 // DSH 0.1.7 derives settings from the Loader entry's live Config fields.
@@ -611,6 +612,7 @@ function buildApi(
       slashTarget: raw.slashTarget === 'active' ? 'active' : 'new',
       inheritParentContext: typeof raw.inheritParentContext === 'boolean' ? raw.inheritParentContext : SUBCHAT_PREFS_DEFAULTS.inheritParentContext,
       defaultPermissionMode: raw.defaultPermissionMode === 'inherit' ? 'inherit' : 'read-only',
+      selectionMenuTrigger: raw.selectionMenuTrigger === 'selection' ? 'selection' : 'contextmenu',
     }
   }
 

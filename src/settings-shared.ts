@@ -21,6 +21,9 @@ export type SlashTarget = 'new' | 'active'
 /** Default sandbox / permission policy for newly created side chats. */
 export type DefaultPermissionMode = 'read-only' | 'inherit'
 
+/** How the main-chat text-selection menu is triggered. */
+export type SelectionMenuTrigger = 'contextmenu' | 'selection'
+
 /** User-facing side-chat preferences. */
 export interface SubchatPrefs {
   /** Whether the "look up workspace / parent when needed" switch defaults on. */
@@ -43,6 +46,8 @@ export interface SubchatPrefs {
   inheritParentContext: boolean
   /** Default permission policy for new side chats: read-only sandbox or inherit main session. */
   defaultPermissionMode: DefaultPermissionMode
+  /** How the main-chat text-selection menu is triggered: right-click context menu or immediate popup on selection. */
+  selectionMenuTrigger: SelectionMenuTrigger
 }
 
 /** Fallback prefs used whenever the settings document is unreachable or malformed. */
@@ -57,4 +62,5 @@ export const SUBCHAT_PREFS_DEFAULTS: SubchatPrefs = {
   slashTarget: 'new',
   inheritParentContext: true,
   defaultPermissionMode: 'read-only',
+  selectionMenuTrigger: 'contextmenu',
 }
