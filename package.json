@@ -35,7 +35,6 @@
     },
     "./icon": "./assets/icon.svg",
     "./locale/*": "./locale/*",
-    "./src/*": "./src/*",
     "./package.json": "./package.json"
   },
   "engines": {
@@ -63,15 +62,12 @@
     "lib/index.js",
     "lib/client.js",
     "lib/client-registry.js",
-    "lib/**/*.map",
     "lib/types/**/*.d.ts",
     "cordis.patch.yml",
     "dsh.plugin.json",
     "assets",
     "locale",
-    "src",
-    "CHANGELOG.md",
-    "docs/official-sidebar-assessment.md"
+    "CHANGELOG.md"
   ],
   "scripts": {
     "build": "node -e \"require('node:fs').rmSync('lib',{recursive:true,force:true})\" && tsc -p tsconfig.build.json && tsdown && node scripts/check-seed-exports.mjs && node scripts/check-dsh-compat.mjs",
