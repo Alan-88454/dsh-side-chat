@@ -2,7 +2,7 @@
 
 > **说明：** 由于原仓库 [heartmove/dsh-side-chat](https://github.com/heartmove/dsh-side-chat) 已长时间停止更新维护，本项目现作为基于 `heartmove/dsh-side-chat` 的**非官方延续版本**独立维护与演进（npm 包名为 [`@alan_88454/dsh-side-chat-plus`](https://www.npmjs.com/package/@alan_88454/dsh-side-chat-plus)），与原作者版本无关，亦不对原作者版本负责。
 
-当前适配 DSH **0.3.0-rc.1 及之后的版本**（已在 **0.4.0-rc.1** 上验证），详见[兼容性变更](CHANGELOG.md)。
+当前适配 DSH **0.3.0-rc.1 及之后的版本**（已在 **0.4.0-rc.2** 上验证），详见[兼容性变更](CHANGELOG.md)。
 
 一个 [DSH](https://www.deepseek.com) 网页插件，**Codex 式侧边聊天的强化版本**：
 在右侧面板提供按主会话隔离的独立聊天，具备 Codex 式的智能体能力——继承主会话的

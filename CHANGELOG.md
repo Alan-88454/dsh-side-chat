@@ -1,3 +1,11 @@
+# 0.8.4
+
+跟进适配 DSH **0.4.0-rc.2**（非破坏性候选版修复更新，无插件 API 破坏性变更，兼容下限维持 `>=0.3.0-rc.1`）。
+
+- **开发依赖与锁文件升至 `0.4.0-rc.2`**：23 个 `@deepseek-ai/dsh-*` 开发依赖与 `pnpm-lock.yaml` 对齐 `0.4.0-rc.2`（`cordis` 保持 `~4.3.0`、`schemastery` 保持 `~3.21.0`、`react` 保持 `^19.3.1`、`node` 保持 `^24.22.3 || >=26.13.1`）。
+- **兼容性审计与下限维持**：DSH `0.4.0-rc.2` 仅包含文件新建默认权限调整（`0600` → `0644`）与分叉按钮展示修复，经类型检查、42 条单元测试及 `check-seed-exports` / `check-dsh-compat` 校验完全兼容，`peerDependencies` 与 `dsh.plugin.json` 的 `engines.dsh` 维持单一开区间 `>=0.3.0-rc.1`。
+- **供应链白名单更新**：`pnpm-workspace.yaml` 的 `minimumReleaseAgeExclude` 补齐 `0.4.0-rc.2` 解析出的全部 `@deepseek-ai/*` 包版本（保留旧版本条目，通过 `pnpm check:age` 校验）。
+
 # 0.8.3
 
 修复 DSH `0.4.0-rc.1` 右侧停靠原生对话视图（`panelRenderer: 'embedded'`）中，第 2 轮及后续追问被 `ArchivedSessionGate` 拦截导致空回复的问题（兼容下限维持 `>=0.3.0-rc.1`）。
