@@ -197,7 +197,7 @@ function mount(options: {
     await route.handler(req, {
       writeHead: (code: number) => { status = code },
       end: (chunk: string) => { body = JSON.parse(chunk) },
-    })
+    }, { principal: { kind: 'owner' } })
     return { status, body }
   }
 

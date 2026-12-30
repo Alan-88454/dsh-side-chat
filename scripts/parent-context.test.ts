@@ -142,7 +142,7 @@ test('start injects reference-only parent snapshot (hidden from UI history) and 
     req.url = `/sidechat/api/${method}`
     let status: number | undefined
     let body: any
-    await route.handler(req, { writeHead: (s: number) => { status = s }, end: (s: string) => { body = JSON.parse(s) } })
+    await route.handler(req, { writeHead: (s: number) => { status = s }, end: (s: string) => { body = JSON.parse(s) } }, { principal: { kind: 'owner' } })
     return { status, body }
   }
 
@@ -253,7 +253,7 @@ test('cold parent session works without 409 and persisted historical side chats 
     req.url = `/sidechat/api/${method}`
     let status: number | undefined
     let body: any
-    await route.handler(req, { writeHead: (s: number) => { status = s }, end: (s: string) => { body = JSON.parse(s) } })
+    await route.handler(req, { writeHead: (s: number) => { status = s }, end: (s: string) => { body = JSON.parse(s) } }, { principal: { kind: 'owner' } })
     return { status, body }
   }
 

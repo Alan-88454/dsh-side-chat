@@ -122,7 +122,7 @@ test('installArchiveGuard unarchives on agent/pre-step and re-archives on agent/
   await route.handler(req, {
     writeHead: (code: number) => { status = code },
     end: (chunk?: string) => { if (chunk) payload += chunk },
-  })
+  }, { principal: { kind: 'owner' } })
   expect(status).toBe(200)
   const started = JSON.parse(payload)
   expect(started.ok).toBe(true)

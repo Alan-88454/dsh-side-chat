@@ -102,18 +102,25 @@ function mount(options: {
     },
   }
   apply(ctx)
-  async function call(method: string, payload = {}, headers: Record<string, string> = { host: 'localhost' }) {
+  async function call(
+    method: string,
+    payload = {},
+    headers: Record<string, string> = { host: 'localhost' },
+    ...rest: [peer?: unknown]
+  ) {
+    const peer = rest.length > 0 ? rest[0] : { principal: { kind: 'owner' } }
     const req: any = Readable.from([Buffer.from(JSON.stringify(payload))])
     req.headers = headers
     req.method = 'POST'
     req.url = `/sidechat/api/${method}`
-    let status: number | undefined, body: any
+    let status: number | undefined, responseHeaders: Record<string, string> | undefined, body: any
     await route.handler(req, {
-      writeHead: (s) => { status = s }, end: (s) => { body = JSON.parse(s) },
-    })
-    return { status, body }
+      writeHead: (s, hdrs) => { status = s; responseHeaders = hdrs },
+      end: (s) => { body = JSON.parse(s) },
+    }, peer)
+    return { status, headers: responseHeaders, body }
   }
-  return { call, inject, settings, ctx }
+  return { call, route: () => route, inject, settings, ctx }
 }
 
 test('settings are volatile profile fields and custom entry ids round-trip with conflict detection', async () => {
@@ -261,4 +268,15 @@ test('an unevaluated !!js authority node refuses the request instead of failing 
   const { call } = mount({ loaderEntries: [{ options: { id: 'connection', config: { trustedHosts: node } } }] })
   expect((await call('settings.get', {}, { host: 'app.internal' })).status).toBe(403)
   expect((await call('settings.get')).status).toBe(200)
+})
+
+test('route declares DSH auth required and refuses non-owner principals with no-store', async () => {
+  const { call, route } = mount()
+  expect(route()?.auth).toBe('required')
+  const anon = await call('settings.get', {}, { host: 'localhost' }, undefined)
+  expect(anon.status).toBe(403)
+  expect(anon.headers?.['cache-control']).toBe('no-store')
+  const guest = await call('settings.get', {}, { host: 'localhost' }, { principal: { kind: 'guest' } })
+  expect(guest.status).toBe(403)
+  expect(guest.headers?.['cache-control']).toBe('no-store')
 })

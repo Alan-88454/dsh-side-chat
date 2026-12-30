@@ -80,7 +80,7 @@ function mount() {
       req.url = '/sidechat/api/sidechat.start'
       let status: number | undefined
       let body: any
-      await route.handler(req, { writeHead: (s: number) => { status = s }, end: (s: string) => { body = JSON.parse(s) } })
+      await route.handler(req, { writeHead: (s: number) => { status = s }, end: (s: string) => { body = JSON.parse(s) } }, { principal: { kind: 'owner' } })
       return { status, body }
     },
   }

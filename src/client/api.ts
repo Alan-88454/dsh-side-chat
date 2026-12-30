@@ -90,10 +90,31 @@ function resolveApiUrl(method: string): string {
 async function call<T>(method: string, payload: Record<string, unknown>): Promise<SidechatResult<T>> {
   const res = await fetch(resolveApiUrl(method), {
     method: 'POST',
+    credentials: 'same-origin',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify(payload),
   })
-  return (await res.json()) as SidechatResult<T>
+  const contentType = res.headers?.get?.('content-type') ?? ''
+  if (contentType.toLowerCase().includes('application/json')) {
+    try {
+      return (await res.json()) as SidechatResult<T>
+    } catch {
+      // Fall through to plain-text error envelope below.
+    }
+  }
+  let text = ''
+  try {
+    text = (await res.text()).trim()
+  } catch {
+    text = ''
+  }
+  return {
+    ok: false,
+    error: {
+      code: 'http-error',
+      message: text !== '' ? `HTTP ${res.status}: ${text}` : `HTTP ${res.status}`,
+    },
+  }
 }
 
 export const api = {

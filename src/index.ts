@@ -2052,9 +2052,24 @@ export function apply(ctx: Context): void {
   ctx.effect(() => ctx.webServer.register({
     kind: 'prefix',
     path: '/sidechat/api',
-    handler: async (req, res) => {
+    auth: 'required',
+    handler: async (req, res, peer) => {
+      if (peer?.principal?.kind !== 'owner') {
+        writeJson(
+          res,
+          403,
+          { ok: false, error: { code: 'forbidden', message: 'owner access required' } },
+          { 'cache-control': 'no-store' },
+        )
+        return
+      }
       if (!isTrustedApiRequest(req, trustedHostsOf(ctx), bindHostOf(ctx), listenerProtocolOf(ctx))) {
-        writeJson(res, 403, { ok: false, error: { code: 'forbidden', message: 'forbidden' } })
+        writeJson(
+          res,
+          403,
+          { ok: false, error: { code: 'forbidden', message: 'forbidden' } },
+          { 'cache-control': 'no-store' },
+        )
         return
       }
       if (req.method !== 'POST') {

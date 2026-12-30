@@ -1,7 +1,7 @@
 {
   "name": "@alan_88454/dsh-side-chat-plus",
-  "version": "0.8.5",
-  "description": "侧边聊天 Plus (Side chat Plus) — DSH web plugin: select text in a conversation and ask it in a per-session side chat (hidden ordinary session, own right-side panel, inherits model/effort/permissions, lookup toggle).",
+  "version": "0.8.6",
+  "description": "侧边聊天 Plus (Side chat Plus) — Per-session side chat plugin for DSH 0.3.0+ with docked embedded conversation view, right-click selection-to-ask, /side & /btw commands, question-dialog analysis, and bring-back to main chat.",
   "private": false,
   "publishConfig": {
     "access": "public"
@@ -38,7 +38,8 @@
     "./package.json": "./package.json"
   },
   "engines": {
-    "node": "^24.22.3 || >=26.13.1"
+    "node": "^24.22.3 || >=26.13.1",
+    "dsh": ">=0.3.0-rc.1"
   },
   "packageManager": "pnpm@11.21.0",
   "dsh": {

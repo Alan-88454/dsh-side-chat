@@ -113,7 +113,7 @@ function mountSlash(options: {
     await route.handler(req, {
       writeHead: (s: number) => { status = s },
       end: (s: string) => { body = JSON.parse(s) },
-    })
+    }, { principal: { kind: 'owner' } })
     return { status, body }
   }
 

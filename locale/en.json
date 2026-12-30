@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Side chat Plus",
-    "description": "Select text in a conversation and ask it in a per-session side chat: a hidden ordinary session in its own right-side panel, inheriting the model, reasoning effort, and permissions of the conversation that launched it."
+    "description": "Per-session side chat plugin with docked embedded native conversation view or classic floating panel, right-click or instant selection-to-ask, /side and /btw commands, question-dialog analysis, and bringing replies or summaries back to the main session."
   }
 }

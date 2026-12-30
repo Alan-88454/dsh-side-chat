@@ -26,7 +26,8 @@ vi.mock('@deepseek-ai/dsh-agent', () => ({ installModelSelection: undefined }))
 const { apply } = await import('../src/index.ts')
 
 interface Harness {
-  call: (method: string, payload?: unknown) => Promise<{ status?: number; body: any }>
+  call: (method: string, payload?: unknown, peer?: unknown) => Promise<{ status?: number; headers?: Record<string, string>; body: any }>
+  route: () => any
   created: () => string[]
 }
 
@@ -96,21 +97,23 @@ function mount(options: { rejectImages?: boolean; readFailure?: Error } = {}): H
 
   apply(ctx)
 
-  const call = async (method: string, payload: unknown = {}) => {
+  const call = async (method: string, payload: unknown = {}, ...rest: [peer?: unknown]) => {
+    const peer = rest.length > 0 ? rest[0] : { principal: { kind: 'owner' } }
     const req: any = Readable.from([Buffer.from(JSON.stringify(payload))])
     req.headers = { host: 'localhost' }
     req.method = 'POST'
     req.url = `/sidechat/api/${method}`
     let status: number | undefined
+    let headers: Record<string, string> | undefined
     let body: any
     await route.handler(req, {
-      writeHead: (code: number) => { status = code },
+      writeHead: (code: number, hdrs?: Record<string, string>) => { status = code; headers = hdrs },
       end: (chunk: string) => { body = JSON.parse(chunk) },
-    })
-    return { status, body }
+    }, peer)
+    return { status, headers, body }
   }
 
-  return { call, created: () => created }
+  return { call, route: () => route, created: () => created }
 }
 
 test('a rejected prompt image answers 400 and never leaves a side chat behind', async () => {
@@ -151,4 +154,27 @@ test('a valid image prompt still starts a side chat', async () => {
 
   expect(started.status).toBe(200)
   expect(h.created()).toHaveLength(1)
+})
+
+test('/sidechat/api route registers with auth required and enforces owner principal', async () => {
+  const h = mount()
+  expect(h.route()?.auth).toBe('required')
+
+  const missingPeer = await h.call('sidechat.start', {
+    parentSessionId: 'parent-1',
+    content: [{ type: 'text', text: 'hello' }],
+  }, undefined)
+  expect(missingPeer.status).toBe(403)
+  expect(missingPeer.headers?.['cache-control']).toBe('no-store')
+  expect(missingPeer.body.error).toEqual({ code: 'forbidden', message: 'owner access required' })
+  expect(h.created()).toEqual([])
+
+  const guestPeer = await h.call('sidechat.start', {
+    parentSessionId: 'parent-1',
+    content: [{ type: 'text', text: 'hello' }],
+  }, { principal: { kind: 'guest' } })
+  expect(guestPeer.status).toBe(403)
+  expect(guestPeer.headers?.['cache-control']).toBe('no-store')
+  expect(guestPeer.body.error).toEqual({ code: 'forbidden', message: 'owner access required' })
+  expect(h.created()).toEqual([])
 })

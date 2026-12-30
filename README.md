@@ -1,8 +1,6 @@
-# dsh-side-chat — 侧边聊天 (Side chat)
+# dsh-side-chat-plus — 侧边聊天 Plus (Side chat Plus)
 
-> **Note:** Because the original repository [heartmove/dsh-side-chat](https://github.com/heartmove/dsh-side-chat) has not been actively maintained for an extended period, this project is now an **unofficial continuation** maintained independently under [@alan_88454/dsh-side-chat-plus](https://www.npmjs.com/package/@alan_88454/dsh-side-chat-plus). It is not affiliated with and assumes no responsibility for the original author's version.
-
-Targets DSH **0.3.0-rc.1 and newer** (verified against **0.4.0-rc.2**). See [compatibility changes](CHANGELOG.md).
+Per-session side chat plugin for DSH **0.3.0-rc.1 and newer** (verified against **0.4.0-rc.2**). See [compatibility changes](CHANGELOG.md).
 
 An **enhanced version of a Codex-style side chat** for
 [DSH](https://www.deepseek.com): a dedicated, agentic chat in a right-side
@@ -162,9 +160,9 @@ declarations, then bundles the host (`lib/index.js`) and client
   [`@alan_88454/dsh-side-chat-plus`](https://www.npmjs.com/package/@alan_88454/dsh-side-chat-plus)
   using **npm OIDC Trusted Publishing** (with automatic provenance, no `NPM_TOKEN` secret required).
 
-The package name is `@alan_88454/dsh-side-chat-plus` (published independently as an unofficial continuation of `heartmove/dsh-side-chat`).
+The package name is [`@alan_88454/dsh-side-chat-plus`](https://www.npmjs.com/package/@alan_88454/dsh-side-chat-plus).
 
-> **Registry dependencies.** Local and CI builds use exact DSH `0.4.0-rc.1` development dependencies and the checked-in lockfile. No local harness checkout or CI-only overrides are required.
+> **Registry dependencies.** Local and CI builds use exact DSH `0.4.0-rc.2` development dependencies and the checked-in lockfile. No local harness checkout or CI-only overrides are required.
 
 ## Deploy
 
@@ -174,13 +172,10 @@ DSH web loads external plugins from the active profile. This package is a
 That declaration is what lets `dsh plugin add` install the package *and*
 activate it in one step.
 
-> **Trust boundary.** `/sidechat/api/*` is fenced exactly like DSH's own `/api`:
-> loopback, the listener's own bind address, or an authority declared through
-> `--trusted-host` is accepted, and cross-site markers or a mismatched `Origin`
-> are refused. The fence is not an identity check — DSH's `/api` additionally
-> requires the browser session cookie, while this plugin's routes serve the
-> already authenticated page without re-checking it. Keep the deployment on
-> loopback, or behind a reverse proxy that authenticates, before exposing it.
+> **Trust boundary & route admission.** `/sidechat/api/*` registers with DSH
+> route admission (`auth: 'required'`), enforces `peer?.principal?.kind === 'owner'`
+> on entry (rejecting with `403` and `Cache-Control: no-store`), and retains the
+> loopback / bind-address / `--trusted-host` origin fence as defense in depth.
 
 > **Recommended: install from npm.** The package is published to
 > [npm](https://www.npmjs.com/package/@alan_88454/dsh-side-chat-plus) as
@@ -360,6 +355,6 @@ dsh.plugin.json       external plugin manifest
 tsdown.config.ts      bundle config (client externals + CSS inlining)
 ```
 
-## License
+## License & Acknowledgments
 
-[MIT](./LICENSE)
+[MIT](./LICENSE). Originally prototyped from `heartmove/dsh-side-chat` (MIT), now independently developed and maintained.

@@ -13,11 +13,20 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { Context } from 'cordis'
 
+/** Authenticated caller identity passed by DSH route admission. */
+export interface SideWebPeer {
+  readonly principal?: { readonly kind?: string }
+}
+
+/** Route admission policy understood by DSH WebServer. */
+export type SideWebAuthPolicy = 'anonymous' | 'required' | 'deny'
+
 /** One named webserver route. */
 export interface SideWebRoute {
   kind: 'exact' | 'prefix'
   path: string
-  handler: (req: IncomingMessage, res: ServerResponse) => void | Promise<void>
+  auth?: SideWebAuthPolicy
+  handler: (req: IncomingMessage, res: ServerResponse, peer?: SideWebPeer) => void | Promise<void>
 }
 
 /** The webServer service face this plugin uses. */

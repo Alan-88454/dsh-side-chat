@@ -1,8 +1,6 @@
-# dsh-side-chat — 侧边聊天（Side chat）
+# dsh-side-chat-plus — 侧边聊天 Plus (Side chat Plus)
 
-> **说明：** 由于原仓库 [heartmove/dsh-side-chat](https://github.com/heartmove/dsh-side-chat) 已长时间停止更新维护，本项目现作为基于 `heartmove/dsh-side-chat` 的**非官方延续版本**独立维护与演进（npm 包名为 [`@alan_88454/dsh-side-chat-plus`](https://www.npmjs.com/package/@alan_88454/dsh-side-chat-plus)），与原作者版本无关，亦不对原作者版本负责。
-
-当前适配 DSH **0.3.0-rc.1 及之后的版本**（已在 **0.4.0-rc.2** 上验证），详见[兼容性变更](CHANGELOG.md)。
+面向 DSH **0.3.0-rc.1 及之后版本**（已在 **0.4.0-rc.2** 上验证）的按主会话隔离侧边聊天插件，详见[兼容性变更](CHANGELOG.md)。
 
 一个 [DSH](https://www.deepseek.com) 网页插件，**Codex 式侧边聊天的强化版本**：
 在右侧面板提供按主会话隔离的独立聊天，具备 Codex 式的智能体能力——继承主会话的
@@ -116,9 +114,9 @@ pnpm build
 - **[`publish.yml`](.github/workflows/publish.yml)**：推送 `v*` 标签时触发——构建并通过
   **npm OIDC Trusted Publishing** 自动把包发布到 **npm**（[`@alan_88454/dsh-side-chat-plus`](https://www.npmjs.com/package/@alan_88454/dsh-side-chat-plus)），自动签发构建来源证明（Provenance），无需配置 `NPM_TOKEN`。
 
-包名为 `@alan_88454/dsh-side-chat-plus`（作为 `heartmove/dsh-side-chat` 的非官方延续版本独立发布）。
+包名为 [`@alan_88454/dsh-side-chat-plus`](https://www.npmjs.com/package/@alan_88454/dsh-side-chat-plus)。
 
-> **registry 依赖说明。** 本地和 CI 使用精确的 DSH `0.4.0-rc.1` 开发依赖和同一份锁文件，无需本地 harness checkout 或 CI 专用 overrides。
+> **registry 依赖说明。** 本地和 CI 使用精确的 DSH `0.4.0-rc.2` 开发依赖和同一份锁文件，无需本地 harness checkout 或 CI 专用 overrides。
 
 ## 部署
 
@@ -127,11 +125,10 @@ DSH web 从当前 profile 加载外部插件。本包是一个 **bundle**：它�
 其中的 `insert` 条目用于挂载插件。正是这个声明让 `dsh plugin add` 能一步完成
 「安装 + 激活」。
 
-> **信任边界。** `/sidechat/api/*` 与 DSH 自己的 `/api` 使用同一套栅栏：loopback、
-> 监听器自身的绑定地址，或通过 `--trusted-host` 声明的 authority 三者之一放行；
-> 跨站标记与不匹配的 `Origin` 一律拒绝。但栅栏不是身份认证——DSH 的 `/api` 还额外
-> 要求浏览器会话 cookie，而本插件的路由服务于同一个已认证页面，不会重复校验。
-> 对外暴露前请保持 loopback，或置于带认证的反向代理之后。
+> **信任边界与路由准入。** `/sidechat/api/*` 路由已正式接入 DSH 路由准入（显式声明
+> `auth: 'required'`），由宿主 `WebServer` 统一完成认证与来源放行，并在 handler 入口强校验
+> `peer?.principal?.kind === 'owner'`（拒绝响应携带 `Cache-Control: no-store`），同时保留
+> loopback / 绑定地址 / `--trusted-host` 来源栅栏作为二次纵深防御。
 
 > **推荐：从 npm 安装。** 本包已发布到 [npm](https://www.npmjs.com/package/@alan_88454/dsh-side-chat-plus)，
 > 名为 `@alan_88454/dsh-side-chat-plus`，因此 `dsh plugin add` 无需源码 checkout——tarball 自带预构建的
@@ -294,6 +291,6 @@ dsh.plugin.json       外部插件清单
 tsdown.config.ts      打包配置（client 外部依赖 + CSS 内联）
 ```
 
-## 许可证
+## 许可证与致谢
 
-[MIT](./LICENSE)
+[MIT](./LICENSE)。早期原型源自 `heartmove/dsh-side-chat`（MIT），现独立演进维护。

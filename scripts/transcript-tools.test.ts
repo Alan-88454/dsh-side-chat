@@ -169,7 +169,7 @@ test('sidechat.history skips folding when afterSeq matches latest event seq and 
       writeHead: (code: number) => { status = code },
       end: (chunk?: string) => { if (chunk) payload += chunk },
     }
-    await route.handler(req, res)
+    await route.handler(req, res, { principal: { kind: 'owner' } })
     return { status, body: JSON.parse(payload) }
   }
 

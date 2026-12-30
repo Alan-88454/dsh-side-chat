@@ -1,6 +1,6 @@
 # AGENTS.md — dsh-side-chat（侧边聊天 Plus）
 
-本仓库是 DSH 的外部插件 **`@alan_88454/dsh-side-chat-plus`**（基于 `heartmove/dsh-side-chat` 的独立非官方延续版本，不对原作者版本负责，不再维护上游 PR 分支）：一个 bundle（host 插件）加两个
+本仓库是独立维护的 DSH 外部插件 **`@alan_88454/dsh-side-chat-plus`**（仓库 `Alan-88454/dsh-side-chat`）：一个 bundle（host 插件）加两个
 客户端 bundle，通过 `dsh plugin add` 装进某个 DSH profile 后由 DSH 装载。
 
 - npm 包名：`@alan_88454/dsh-side-chat-plus`；插件清单 ID：`dsh-external/dsh-side-chat-plus`

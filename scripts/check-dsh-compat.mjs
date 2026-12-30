@@ -140,6 +140,10 @@ if (floor !== undefined) {
   if (engines !== `>=${floor}`) {
     failures.push(`dsh.plugin.json engines.dsh is ${JSON.stringify(engines)}, expected ${JSON.stringify(`>=${floor}`)}`)
   }
+  const pkgEngines = manifest.engines?.dsh
+  if (pkgEngines !== `>=${floor}`) {
+    failures.push(`package.json engines.dsh is ${JSON.stringify(pkgEngines)}, expected ${JSON.stringify(`>=${floor}`)}`)
+  }
 }
 
 const runtime = resolveRuntime()

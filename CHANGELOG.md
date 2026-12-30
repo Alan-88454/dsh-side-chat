@@ -1,3 +1,13 @@
+# 0.8.6
+
+接入 DSH 路由准入认证（`auth: 'required'` + `owner` Peer 校验），补齐 `package.json#engines.dsh`，加固客户端请求容错并精简 npm 包产物（兼容下限维持 `>=0.3.0-rc.1`，无新增依赖）。
+
+- **HTTP 路由接入 DSH 路由准入**：`/sidechat/api` 路由显式声明 `auth: 'required'`，由 DSH `WebServer` 统一完成准入与认证；handler 入口强校验 `peer?.principal?.kind === 'owner'`（拒绝返回 `403` + `Cache-Control: no-store`），同时保留原有 `trust-fence.ts` 来源栅栏作为二次纵深防御。
+- **客户端请求容错加固**：`src/client/api.ts` 显式传入 `credentials: 'same-origin'`，并对 DSH 准入层返回的非 JSON 拒绝响应（如 `401 / 403 / 503` 纯文本）做规范错误封装，避免未捕获的 `SyntaxError`。
+- **声明对齐与兼容门禁**：`package.json` 补齐 `engines.dsh: ">=0.3.0-rc.1"`，`scripts/check-dsh-compat.mjs` 同步校验 `package.json` 与 `dsh.plugin.json` 的 `engines.dsh` 一致性。
+- **元信息、文档与打包精简**：更新 `locale/*.json`、`dsh.plugin.json`、`package.json` 及 `README*.md` 的功能描述与独立定位（保留 `LICENSE` MIT 版权声明并在 README 文末致谢处注明早期原型来源）；npm 包剔除 `lib/**/*.map`、`src` 与调研文档。
+- **回归测试补全**：更新全部 8 个路由测试文件的 `owner` Peer 入参，并在 `request-failure.test.ts` 与 `compat.test.ts` 新增 `auth: 'required'` 及缺失/非 `owner` 主体拒绝用例。
+
 # 0.8.5
 
 将主会话划词交互升级为默认**右键上下文菜单**（兼容下限维持 `>=0.3.0-rc.1`，无新增依赖）。
